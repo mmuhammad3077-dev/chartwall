@@ -11,7 +11,21 @@ const PALETTES = {
   ice:    { name: "Ice",    bg: "#050912", bg2: "#0b2142", up: "#45d4ff", down: "#ff6f91", ink: "#e4f3ff", dim: "#5d7598", hl: "#45d4ff" },
   violet: { name: "Violet", bg: "#08060f", bg2: "#22123f", up: "#a98bff", down: "#ff5fa2", ink: "#f0eaff", dim: "#706594", hl: "#a98bff" },
   mono:   { name: "Mono",   bg: "#000000", bg2: "#1a1a1a", up: "#f4f4f4", down: "#707070", ink: "#ffffff", dim: "#6c6c6c", hl: "#ffffff" },
+  crimson:{ name: "Crimson",bg: "#0b0405", bg2: "#2a070d", up: "#ff4d5e", down: "#8a95a5", ink: "#fbeaec", dim: "#8a6167", hl: "#ff4d5e" },
+  ocean:  { name: "Ocean",  bg: "#02090b", bg2: "#053238", up: "#2ee6c5", down: "#ff8a5c", ink: "#e2fbf7", dim: "#5b8580", hl: "#2ee6c5" },
+  sunset: { name: "Sunset", bg: "#0c0507", bg2: "#3a1410", up: "#ffb347", down: "#ff4f81", ink: "#fff0e6", dim: "#8f6a63", hl: "#ff7a45" },
+  matrix: { name: "Matrix", bg: "#000400", bg2: "#012a06", up: "#3cff5a", down: "#c8ff3c", ink: "#d8ffd8", dim: "#3f7a45", hl: "#3cff5a" },
+  rose:   { name: "Rose",   bg: "#0d070a", bg2: "#331522", up: "#ff9ec4", down: "#9e9bff", ink: "#ffeef5", dim: "#8a6777", hl: "#ff9ec4" },
+  paper:  { name: "Paper",  bg: "#f3f0e8", bg2: "#ffffff", up: "#0f9d6b", down: "#d6334c", ink: "#16191d", dim: "#7b7f84", hl: "#0f9d6b" },
 };
+
+// "Custom": the user picks up, down and accent colors; the rest is derived from the accent.
+function darken(h, k) { return "#" + hexRgb(h).map(v => Math.round(v * k).toString(16).padStart(2, "0")).join(""); }
+function customPalette() {
+  const acc = st.cAcc || "#16f29a";
+  return { name: "Custom", bg: darken(acc, 0.035), bg2: darken(acc, 0.16), up: st.cUp || "#16f29a", down: st.cDown || "#ff3b5c", ink: "#eef4f2", dim: mix(acc, "#6b7471", 0.75).replace(/rgb\((\d+),(\d+),(\d+)\)/, (m, r, g, b) => "#" + [r, g, b].map(v => (+v).toString(16).padStart(2, "0")).join("")), hl: acc };
+}
+function palette() { return st.pal === "custom" ? customPalette() : (PALETTES[st.pal] || PALETTES.neon); }
 
 const MARKETS = {
   crypto: { vol: 0.011, list: [["BTC/USDT",67240],["ETH/USDT",3420],["SOL/USDT",162.4],["BNB/USDT",592.1],["XRP/USDT",0.5862],["DOGE/USDT",0.1534],["ADA/USDT",0.4521],["AVAX/USDT",35.62],["LINK/USDT",15.48],["TON/USDT",6.214],["DOT/USDT",7.105],["LTC/USDT",84.3]] },
@@ -36,13 +50,17 @@ const QUOTES = [
 const STYLES = [
   ["candles", "Candles"], ["terminal", "Terminal"], ["depth", "Order book"],
   ["heatmap", "Heatmap"], ["fib", "Fibonacci"], ["quote", "Quote"],
+  ["line", "Big line"], ["cards", "Watchlist"],
+  ["hud", "Quant HUD"], ["vortex", "Vortex"], ["flow", "Light flow"],
 ];
 const SPEED_MS = { 1: 2600, 2: 1400, 3: 700 };
 
-const DEFAULTS = { style: "candles", pal: "neon", market: "crypto", symbol: "BTC/USDT", customSymbol: "", trend: "bull", speed: 2, quoteIdx: 0, customQuote: "", showQuote: true, name: "", company: "", seed: 20261130 };
+const DEFAULTS = { style: "candles", pal: "neon", market: "crypto", symbol: "BTC/USDT", customSymbol: "", trend: "bull", speed: 2, quoteIdx: 0, customQuote: "", showQuote: true, name: "", company: "", seed: 20261130,
+  cUp: "#16f29a", cDown: "#ff3b5c", cAcc: "#16f29a", usePhoto: true, photoDim: 55, photoBlur: 0, showGrid: true, glow: true };
 
 let st = { ...DEFAULTS };
 let logoImg = null;
+let photoImg = null, photoId = 0;
 
 /* ---------- helpers ---------- */
 function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -141,24 +159,42 @@ function moving() { return !!SPEED_MS[st.speed]; }
 /* ---------- shared drawing ---------- */
 const bgCache = { key: "", canvas: null };
 function drawBg(ctx, W, H, P, s) {
-  const key = [W, H, st.pal, st.seed].join("|");
+  const photo = photoImg && st.usePhoto;
+  const key = [W, H, st.pal, st.cUp, st.cDown, st.cAcc, st.seed, photo ? photoId : 0, st.photoDim, st.photoBlur, st.showGrid].join("|");
   if (bgCache.key !== key) {
     const c = document.createElement("canvas"); c.width = W; c.height = H; const g0 = c.getContext("2d");
     const rng = mulberry32(st.seed ^ 0x5bd1e995), M = Math.max(W, H);
     g0.fillStyle = P.bg; g0.fillRect(0, 0, W, H);
-    const g = g0.createRadialGradient(W * 0.72, H * 0.6, 0, W * 0.72, H * 0.6, M * 0.75);
-    g.addColorStop(0, rgba(P.bg2, 1)); g.addColorStop(1, rgba(P.bg2, 0)); g0.fillStyle = g; g0.fillRect(0, 0, W, H);
-    const g2 = g0.createRadialGradient(W * 0.08, H * 0.1, 0, W * 0.08, H * 0.1, M * 0.5);
-    g2.addColorStop(0, rgba(P.bg2, 0.5)); g2.addColorStop(1, rgba(P.bg2, 0)); g0.fillStyle = g2; g0.fillRect(0, 0, W, H);
-    g0.strokeStyle = rgba(P.hl, 0.045); g0.lineWidth = Math.max(1, s);
-    const step = 80 * s; g0.beginPath();
-    for (let x = step / 2; x < W; x += step) { g0.moveTo(x, 0); g0.lineTo(x, H); }
-    for (let y = step / 2; y < H; y += step) { g0.moveTo(0, y); g0.lineTo(W, y); }
-    g0.stroke();
-    const n = Math.round(W * H / 1400);
-    for (let i = 0; i < n; i++) { g0.fillStyle = rgba(P.ink, rng() * 0.035); g0.fillRect(rng() * W, rng() * H, s * 1.5, s * 1.5); }
+    if (photo) {
+      // The user's own photo, cover-fitted, then darkened with the palette color so the chart stays readable.
+      const iw = photoImg.naturalWidth || photoImg.width, ih = photoImg.naturalHeight || photoImg.height;
+      const sc = Math.max(W / iw, H / ih), b = st.photoBlur * s;
+      g0.save();
+      if (b > 0) g0.filter = `blur(${b}px)`;
+      const pad = b * 2;
+      g0.drawImage(photoImg, (W - iw * sc) / 2 - pad, (H - ih * sc) / 2 - pad, iw * sc + pad * 2, ih * sc + pad * 2);
+      g0.restore();
+      g0.fillStyle = rgba(P.bg, clamp(st.photoDim, 0, 95) / 100); g0.fillRect(0, 0, W, H);
+    } else {
+      const g = g0.createRadialGradient(W * 0.72, H * 0.6, 0, W * 0.72, H * 0.6, M * 0.75);
+      g.addColorStop(0, rgba(P.bg2, 1)); g.addColorStop(1, rgba(P.bg2, 0)); g0.fillStyle = g; g0.fillRect(0, 0, W, H);
+      const g2 = g0.createRadialGradient(W * 0.08, H * 0.1, 0, W * 0.08, H * 0.1, M * 0.5);
+      g2.addColorStop(0, rgba(P.bg2, 0.5)); g2.addColorStop(1, rgba(P.bg2, 0)); g0.fillStyle = g2; g0.fillRect(0, 0, W, H);
+    }
+    if (st.showGrid) {
+      g0.strokeStyle = rgba(P.hl, photo ? 0.06 : 0.045); g0.lineWidth = Math.max(1, s);
+      const step = 80 * s; g0.beginPath();
+      for (let x = step / 2; x < W; x += step) { g0.moveTo(x, 0); g0.lineTo(x, H); }
+      for (let y = step / 2; y < H; y += step) { g0.moveTo(0, y); g0.lineTo(W, y); }
+      g0.stroke();
+    }
+    if (!photo) {
+      const n = Math.round(W * H / 1400);
+      for (let i = 0; i < n; i++) { g0.fillStyle = rgba(P.ink, rng() * 0.035); g0.fillRect(rng() * W, rng() * H, s * 1.5, s * 1.5); }
+    }
+    const light = hexRgb(P.bg).reduce((a, b) => a + b, 0) > 600;
     const v = g0.createRadialGradient(W / 2, H / 2, M * 0.2, W / 2, H / 2, M * 0.62);
-    v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,0.55)"); g0.fillStyle = v; g0.fillRect(0, 0, W, H);
+    v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, light ? "rgba(0,0,0,0.12)" : "rgba(0,0,0,0.55)"); g0.fillStyle = v; g0.fillRect(0, 0, W, H);
     bgCache.key = key; bgCache.canvas = c;
   }
   ctx.drawImage(bgCache.canvas, 0, 0);
@@ -474,13 +510,234 @@ function renderQuote(ctx, W, H, P, s, rng, info, sim, t) {
   corners(ctx, W, H, P, s, info, false);
 }
 
-const RENDER = { candles: renderCandles, terminal: renderTerminal, depth: renderDepth, heatmap: renderHeatmap, fib: renderFib, quote: renderQuote };
+// A big, calm area chart across the whole screen with the price in large type.
+function renderLine(ctx, W, H, P, s, rng, info, sim, t) {
+  const x0 = 0, x1 = W, y0 = H * 0.42, y1 = H * 0.86;
+  const cs = simCandles(sim), d = cs.map(c => c.c);
+  const lo = sim.lo, hi = sim.hi, Y = v => y1 - (v - lo) / (hi - lo || 1) * (y1 - y0);
+  const stp = (x1 - x0) / (d.length - 2), shift = moving() ? sim.f * stp : stp;
+  const X = i => x0 + stp * i - shift + stp;
+  const col = d[d.length - 1] >= d[0] ? P.up : P.down;
+  ctx.beginPath(); d.forEach((v, i) => i ? ctx.lineTo(X(i), Y(v)) : ctx.moveTo(X(i), Y(v)));
+  ctx.lineTo(X(d.length - 1), H); ctx.lineTo(X(0), H); ctx.closePath();
+  const g = ctx.createLinearGradient(0, y0, 0, H); g.addColorStop(0, rgba(col, 0.32)); g.addColorStop(1, rgba(col, 0));
+  ctx.fillStyle = g; ctx.fill();
+  ctx.beginPath(); d.forEach((v, i) => i ? ctx.lineTo(X(i), Y(v)) : ctx.moveTo(X(i), Y(v)));
+  ctx.strokeStyle = col; ctx.lineWidth = 4 * s; if (st.glow) { ctx.shadowColor = col; ctx.shadowBlur = 26 * s; } ctx.stroke(); ctx.shadowBlur = 0;
+  const lx = X(d.length - 1), ly = Y(d[d.length - 1]);
+  ctx.fillStyle = col; ctx.beginPath(); ctx.arc(lx, ly, 9 * s, 0, Math.PI * 2); ctx.fill();
+  const x = W * 0.08, ch = d[d.length - 1] / d[0] - 1;
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  ctx.font = font(600, 28 * s, F_MONO); ctx.fillStyle = P.dim; ctx.fillText(info.sym + "  ·  1D", x, H * 0.18);
+  ctx.font = font(700, 150 * s, F_DISP); ctx.fillStyle = P.ink; ctx.fillText(fmt(d[d.length - 1], st.market), x, H * 0.18 + 150 * s);
+  ctx.font = font(600, 34 * s, F_MONO); ctx.fillStyle = col; ctx.fillText((ch >= 0 ? "▲ " : "▼ ") + pct(ch), x, H * 0.18 + 210 * s);
+  drawBrand(ctx, P, s, W * 0.94, H * 0.06);
+  if (st.showQuote) { ctx.font = font(600, 30 * s, F_DISP); ctx.textAlign = "right"; ctx.fillStyle = rgba(P.ink, 0.85); ctx.fillText(info.quote.toUpperCase(), W * 0.94, H * 0.18 + 210 * s); }
+}
+
+// Six watchlist cards with a mini chart each.
+function renderCards(ctx, W, H, P, s, rng, info, sim, t) {
+  const list = [...info.m.list]; const iSel = list.findIndex(q => q[0] === info.sym);
+  if (iSel > 0) list.unshift(list.splice(iSel, 1)[0]); else if (iSel < 0) list.unshift([info.sym, info.base]);
+  const cols = 3, rows = 2, gx = 28 * s, X0 = W * 0.08, Y0 = H * 0.25, CW = (W * 0.84 - gx * (cols - 1)) / cols, CH = (H * 0.56 - gx) / rows;
+  const mv = moving();
+  ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
+  ctx.font = font(600, 26 * s, F_MONO); ctx.fillStyle = P.hl; ctx.fillText("▌WATCHLIST", X0, Y0 - 34 * s);
+  ctx.fillStyle = P.dim; ctx.textAlign = "right"; ctx.fillText(st.market.toUpperCase() + " · 24H", X0 + W * 0.84, Y0 - 34 * s);
+  list.slice(0, 6).forEach((q, i) => {
+    const x = X0 + (i % cols) * (CW + gx), y = Y0 + Math.floor(i / cols) * (CH + gx);
+    let cl;
+    if (i === 0) cl = simCandles(sim).slice(-40).map(d => d.c);
+    else { const r2 = mulberry32(st.seed + i * 977); cl = series(r2, 40, q[1], info.m.vol, r2() < 0.5 ? "bull" : "bear").map(z => z.c); if (mv) cl[cl.length - 1] *= 1 + wob(t, i, info.m.vol * 0.8); }
+    const last = cl[cl.length - 1], ch = last / cl[0] - 1, col = ch >= 0 ? P.up : P.down;
+    rr(ctx, x, y, CW, CH, 18 * s); ctx.fillStyle = rgba(P.bg, 0.55); ctx.fill();
+    ctx.strokeStyle = i === 0 ? rgba(P.hl, 0.7) : rgba(P.ink, 0.1); ctx.lineWidth = (i === 0 ? 2.5 : 1.5) * s; ctx.stroke();
+    const px = x + 30 * s;
+    ctx.textAlign = "left"; ctx.font = font(700, 44 * s, F_DISP); ctx.fillStyle = P.ink; ctx.fillText(q[0].replace("/USDT", ""), px, y + 66 * s);
+    ctx.font = font(500, 26 * s, F_MONO); ctx.fillStyle = rgba(P.ink, 0.8); ctx.fillText(fmt(last, st.market), px, y + 106 * s);
+    ctx.textAlign = "right"; ctx.font = font(600, 26 * s, F_MONO); ctx.fillStyle = col; ctx.fillText(pct(ch), x + CW - 30 * s, y + 66 * s);
+    const sx0 = px, sx1 = x + CW - 30 * s, sy0 = y + CH * 0.48, sy1 = y + CH - 26 * s, mn = Math.min(...cl), mx = Math.max(...cl);
+    const PX = j => sx0 + (sx1 - sx0) * j / (cl.length - 1), PY = v => sy1 - (v - mn) / (mx - mn || 1) * (sy1 - sy0);
+    ctx.beginPath(); cl.forEach((v, j) => j ? ctx.lineTo(PX(j), PY(v)) : ctx.moveTo(PX(j), PY(v)));
+    ctx.lineTo(sx1, sy1); ctx.lineTo(sx0, sy1); ctx.closePath();
+    const g = ctx.createLinearGradient(0, sy0, 0, sy1); g.addColorStop(0, rgba(col, 0.25)); g.addColorStop(1, rgba(col, 0)); ctx.fillStyle = g; ctx.fill();
+    ctx.beginPath(); cl.forEach((v, j) => j ? ctx.lineTo(PX(j), PY(v)) : ctx.moveTo(PX(j), PY(v)));
+    ctx.strokeStyle = col; ctx.lineWidth = 3 * s; ctx.stroke();
+  });
+  corners(ctx, W, H, P, s, info, true);
+}
+
+/* ---------- "quant terminal" styles: globe HUD, vortex, light flow ---------- */
+function panel(ctx, P, s, x, y, w, h, title) {
+  rr(ctx, x, y, w, h, 10 * s); ctx.fillStyle = rgba(P.bg, 0.55); ctx.fill();
+  ctx.strokeStyle = rgba(P.ink, 0.12); ctx.lineWidth = 1.2 * s; ctx.stroke();
+  if (title) {
+    ctx.font = font(500, 15 * s, F_MONO); ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+    ctx.fillStyle = P.hl; ctx.fillText(title.toUpperCase(), x + 14 * s, y + 24 * s);
+    ctx.fillStyle = rgba(P.ink, 0.08); ctx.fillRect(x + 14 * s, y + 34 * s, w - 28 * s, s);
+  }
+}
+function gauge(ctx, P, s, cx, cy, r, v, label) {
+  const a0 = Math.PI * 0.75, a1 = Math.PI * 2.25;
+  ctx.lineCap = "round";
+  ctx.strokeStyle = rgba(P.ink, 0.1); ctx.lineWidth = 7 * s; ctx.beginPath(); ctx.arc(cx, cy, r, a0, a1); ctx.stroke();
+  ctx.strokeStyle = v >= 0.5 ? P.up : P.down; ctx.beginPath(); ctx.arc(cx, cy, r, a0, a0 + (a1 - a0) * clamp(v, 0, 1)); ctx.stroke();
+  ctx.lineCap = "butt";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.font = font(600, r * 0.5, F_MONO); ctx.fillStyle = P.ink; ctx.fillText((v * 100).toFixed(0), cx, cy);
+  ctx.font = font(500, 13 * s, F_MONO); ctx.fillStyle = P.dim; ctx.fillText(label, cx, cy + r + 14 * s);
+}
+function sparkPath(ctx, vals, x0, y0, x1, y1) {
+  const mn = Math.min(...vals), mx = Math.max(...vals);
+  ctx.beginPath(); vals.forEach((v, i) => { const x = x0 + (x1 - x0) * i / (vals.length - 1), y = y1 - (v - mn) / (mx - mn || 1) * (y1 - y0); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+}
+
+function renderHud(ctx, W, H, P, s, rng, info, sim, t) {
+  const mv = moving(), tt = mv ? t : 0, cs = simCandles(sim), last = cs[cs.length - 1].c, ch = last / cs[0].o - 1;
+  const m = 26 * s, top = 92 * s, gx = 16 * s;
+  // top bar
+  ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
+  ctx.font = font(700, 30 * s, F_DISP); ctx.fillStyle = P.ink;
+  const title = ((st.company || st.name || "ALGO ALI").toUpperCase()) + " // QUANT ENGINE";
+  ctx.fillText(title, m, 52 * s);
+  ctx.font = font(500, 16 * s, F_MONO); ctx.fillStyle = P.dim; ctx.fillText(info.sym + "  ·  " + st.market.toUpperCase() + "  ·  LIVE SIM", m, 76 * s);
+  ctx.textAlign = "right"; ctx.font = font(700, 40 * s, F_MONO); ctx.fillStyle = P.hl;
+  const bal = 4183903.63 * (1 + ch * 0.6) + (mv ? Math.sin(tt / 700) * 820 : 0);
+  ctx.fillText("$" + bal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }), W - m, 56 * s);
+  ctx.font = font(500, 16 * s, F_MONO); ctx.fillStyle = ch >= 0 ? P.up : P.down; ctx.fillText((ch >= 0 ? "▲ " : "▼ ") + pct(ch) + "  PNL", W - m, 80 * s);
+  const colW = W * 0.24, cx0 = m + colW + gx, cw = W - 2 * (m + colW + gx), rx = W - m - colW, bot = H - m;
+  // left: watchlist table + volume bars
+  const lh = (bot - top - gx) * 0.58;
+  panel(ctx, P, s, m, top, colW, lh, "Order flow · watchlist");
+  const list = info.m.list.slice(0, 10), rowH = (lh - 50 * s) / list.length;
+  list.forEach((q, i) => {
+    const r2 = mulberry32(st.seed + i * 131), chg = (r2() - 0.48) * 0.08 + (mv ? wob(tt, i, 0.01) : 0), y = top + 50 * s + rowH * (i + 0.6);
+    ctx.font = font(500, 16 * s, F_MONO); ctx.textAlign = "left"; ctx.fillStyle = P.ink; ctx.fillText(q[0].replace("/USDT", ""), m + 14 * s, y);
+    ctx.textAlign = "right"; ctx.fillStyle = rgba(P.ink, 0.75); ctx.fillText(fmt(q[1] * (1 + chg), st.market), m + colW * 0.66, y);
+    ctx.fillStyle = chg >= 0 ? P.up : P.down; ctx.fillText(pct(chg), m + colW - 14 * s, y);
+  });
+  const by = top + lh + gx, bh = bot - by;
+  panel(ctx, P, s, m, by, colW, bh, "Volume profile");
+  const nb = 28, bw = (colW - 28 * s) / nb;
+  for (let i = 0; i < nb; i++) {
+    const v = 0.2 + 0.8 * Math.abs(Math.sin(i * 1.7 + st.seed) * Math.sin(i * 0.37 + (mv ? tt / 900 : 0)));
+    const hh = v * (bh - 60 * s); ctx.fillStyle = rgba(i % 3 ? P.up : P.down, 0.75);
+    ctx.fillRect(m + 14 * s + i * bw, by + bh - 14 * s - hh, bw * 0.7, hh);
+  }
+  // centre: rotating wireframe globe with orbits
+  panel(ctx, P, s, cx0, top, cw, bot - top, "Correlation sphere · " + info.sym);
+  const gcx = cx0 + cw / 2, gcy = top + (bot - top) * 0.47, R = Math.min(cw, bot - top) * 0.3, rot = tt / 5200, tilt = 0.42;
+  const proj = (lat, lon) => { const x = Math.cos(lat) * Math.sin(lon + rot), y = Math.sin(lat), z = Math.cos(lat) * Math.cos(lon + rot); const y2 = y * Math.cos(tilt) - z * Math.sin(tilt), z2 = y * Math.sin(tilt) + z * Math.cos(tilt); return [gcx + x * R, gcy - y2 * R, z2]; };
+  ctx.lineWidth = 1.2 * s;
+  for (let k = -5; k <= 5; k++) { const lat = k * Math.PI / 12; ctx.beginPath(); for (let j = 0; j <= 64; j++) { const [x, y, z] = proj(lat, j / 64 * Math.PI * 2); j ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.strokeStyle = rgba(P.hl, 0.4); ctx.stroke(); }
+  for (let k = 0; k < 12; k++) { const lon = k * Math.PI / 6; ctx.beginPath(); for (let j = 0; j <= 48; j++) { const [x, y] = proj(-Math.PI / 2 + j / 48 * Math.PI, lon); j ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.strokeStyle = rgba(P.hl, 0.32); ctx.stroke(); }
+  // glowing data arcs flying around the sphere
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  for (let a = 0; a < 9; a++) {
+    const r3 = mulberry32(st.seed + a * 71), lat0 = (r3() - 0.5) * 2.4, lon0 = r3() * 6.28, lat1 = (r3() - 0.5) * 2.4, lon1 = lon0 + 1 + r3() * 2;
+    ctx.beginPath();
+    for (let j = 0; j <= 40; j++) { const f = j / 40, lift = 1 + Math.sin(f * Math.PI) * 0.35; const [x, y] = proj(lat0 + (lat1 - lat0) * f, lon0 + (lon1 - lon0) * f); const px = gcx + (x - gcx) * lift, py = gcy + (y - gcy) * lift; j ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+    ctx.strokeStyle = rgba(a % 3 ? P.up : P.down, 0.55); ctx.lineWidth = 2.2 * s; if (st.glow) { ctx.shadowColor = a % 3 ? P.up : P.down; ctx.shadowBlur = 14 * s; } ctx.stroke(); ctx.shadowBlur = 0;
+  }
+  for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.ellipse(gcx, gcy, R * (1.25 + k * 0.16), R * (0.32 + k * 0.05), -0.25 + k * 0.2, 0, Math.PI * 2); ctx.strokeStyle = rgba(P.ink, 0.14); ctx.lineWidth = s; ctx.stroke();
+    const a = tt / (1400 + k * 600) + k * 2; ctx.fillStyle = P.hl; ctx.beginPath(); ctx.arc(gcx + Math.cos(a) * R * (1.25 + k * 0.16) * Math.cos(-0.25 + k * 0.2) - Math.sin(a) * R * (0.32 + k * 0.05) * Math.sin(-0.25 + k * 0.2), gcy + Math.cos(a) * R * (1.25 + k * 0.16) * Math.sin(-0.25 + k * 0.2) + Math.sin(a) * R * (0.32 + k * 0.05) * Math.cos(-0.25 + k * 0.2), 4 * s, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+  ctx.textAlign = "center"; ctx.font = font(700, 64 * s, F_DISP); ctx.fillStyle = P.ink; ctx.fillText(fmt(last, st.market), gcx, bot - 70 * s);
+  ctx.font = font(500, 18 * s, F_MONO); ctx.fillStyle = ch >= 0 ? P.up : P.down; ctx.fillText((ch >= 0 ? "▲ " : "▼ ") + pct(ch) + "   ·   SHARPE 2.41   ·   DD -3.2%", gcx, bot - 36 * s);
+  // right: gauges, equity curve, stats
+  const gh = (bot - top - gx * 2) * 0.3;
+  panel(ctx, P, s, rx, top, colW, gh, "Risk engine");
+  const gr = Math.min(colW / 8, gh * 0.26);
+  ["EXPO", "EDGE", "VOL"].forEach((l, i) => gauge(ctx, P, s, rx + colW * (i + 0.5) / 3, top + gh * 0.55, gr, clamp(0.35 + 0.5 * Math.abs(Math.sin(i * 2.3 + st.seed + (mv ? tt / 2600 : 0))), 0, 1), l));
+  const ey = top + gh + gx, eh = (bot - top - gx * 2) * 0.38;
+  panel(ctx, P, s, rx, ey, colW, eh, "Equity curve");
+  const eq = cs.map((c, i) => c.c * (1 + Math.sin(i / 5) * 0.004));
+  sparkPath(ctx, eq, rx + 14 * s, ey + 50 * s, rx + colW - 14 * s, ey + eh - 16 * s);
+  ctx.strokeStyle = P.up; ctx.lineWidth = 2.4 * s; if (st.glow) { ctx.shadowColor = P.up; ctx.shadowBlur = 12 * s; } ctx.stroke(); ctx.shadowBlur = 0;
+  const sy = ey + eh + gx, sh = bot - sy;
+  panel(ctx, P, s, rx, sy, colW, sh, "Strategy stats");
+  const stats = [["WIN RATE", (58 + Math.sin(st.seed) * 6).toFixed(1) + "%"], ["PROFIT F.", "1.87"], ["TRADES", String(1240 + (mv ? Math.floor(tt / 1400) : 0))], ["AVG R", "+0.64R"], ["LATENCY", (3 + Math.abs(Math.sin(tt / 500)) * 4).toFixed(1) + "ms"]];
+  const srh = (sh - 50 * s) / stats.length;
+  stats.forEach(([k, v], i) => { const y = sy + 50 * s + srh * (i + 0.6); ctx.font = font(500, 15 * s, F_MONO); ctx.textAlign = "left"; ctx.fillStyle = P.dim; ctx.fillText(k, rx + 14 * s, y); ctx.textAlign = "right"; ctx.fillStyle = P.ink; ctx.fillText(v, rx + colW - 14 * s, y); });
+}
+
+const vortexCache = { key: "", pts: null };
+function renderVortex(ctx, W, H, P, s, rng, info, sim, t) {
+  const mv = moving(), tt = mv ? t : 0, cs = simCandles(sim), last = cs[cs.length - 1].c, ch = last / cs[0].o - 1;
+  const cx = W * 0.6, cy = H * 0.5, R = H * 0.38;
+  if (vortexCache.key !== String(st.seed)) {
+    const r = mulberry32(st.seed ^ 0x2545f491), pts = [];
+    for (let i = 0; i < 3600; i++) { const arm = i % 4, f = Math.pow(r(), 0.85); pts.push({ arm, f, j: (r() - 0.5) * (0.35 + f * 0.5), z: r() }); }
+    vortexCache.key = String(st.seed); vortexCache.pts = pts;
+  }
+  const rot = tt / 6000;
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  for (const p of vortexCache.pts) {
+    const rr2 = R * (0.04 + p.f * 0.96), a = p.arm * Math.PI / 2 + p.f * 6.2 + p.j - rot * (1.6 - p.f);
+    const x = cx + Math.cos(a) * rr2, y = cy + Math.sin(a) * rr2 * 0.92;
+    ctx.fillStyle = rgba(p.z > 0.75 ? P.ink : p.arm % 2 ? P.hl : P.up, (1 - p.f) * 0.6 + 0.25);
+    const d = (1.6 + (1 - p.f) * 3) * s; ctx.fillRect(x - d / 2, y - d / 2, d, d);
+  }
+  const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 0.32); core.addColorStop(0, rgba(P.ink, 0.6)); core.addColorStop(0.25, rgba(P.hl, 0.45)); core.addColorStop(1, rgba(P.hl, 0));
+  ctx.fillStyle = core; ctx.beginPath(); ctx.arc(cx, cy, R * 0.32, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  // rotating rings with ticks
+  [1.12, 1.24, 1.36].forEach((k, i) => {
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate((i % 2 ? -1 : 1) * tt / (4000 + i * 1500));
+    ctx.strokeStyle = rgba(P.hl, 0.35 - i * 0.08); ctx.lineWidth = (i === 1 ? 3 : 1.4) * s; ctx.setLineDash(i === 1 ? [40 * s, 14 * s] : [4 * s, 10 * s]);
+    ctx.beginPath(); ctx.arc(0, 0, R * k, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    if (i === 2) for (let j = 0; j < 72; j++) { const a = j / 72 * Math.PI * 2, l = j % 6 ? 6 * s : 16 * s; ctx.beginPath(); ctx.moveTo(Math.cos(a) * R * k, Math.sin(a) * R * k); ctx.lineTo(Math.cos(a) * (R * k + l), Math.sin(a) * (R * k + l)); ctx.strokeStyle = rgba(P.ink, 0.25); ctx.lineWidth = s; ctx.stroke(); }
+    ctx.restore();
+  });
+  // left column: header and live-looking stats
+  drawHeader(ctx, P, s, info, W * 0.08, H * 0.2, ch, "VORTEX · LIQUIDITY");
+  const stats = [["PRICE", fmt(last, st.market)], ["FUNDING", (0.0081 + Math.sin(tt / 2000) * 0.002).toFixed(4) + "%"], ["OPEN INT.", "$" + (1.31 + Math.sin(st.seed) * 0.2).toFixed(2) + "B"], ["LIQ. 24H", "$" + (42.6 + Math.sin(tt / 3000) * 3).toFixed(1) + "M"], ["SPREAD", (0.01 + Math.abs(Math.sin(tt / 900)) * 0.02).toFixed(3)]];
+  stats.forEach(([k, v], i) => { const y = H * 0.38 + i * 56 * s; ctx.textAlign = "left"; ctx.font = font(500, 18 * s, F_MONO); ctx.fillStyle = P.dim; ctx.fillText(k, W * 0.08, y); ctx.font = font(600, 28 * s, F_MONO); ctx.fillStyle = i === 0 ? P.hl : P.ink; ctx.fillText(v, W * 0.08 + 150 * s, y); });
+  // spectrum along the bottom
+  const n = 90, bw = (W * 0.84) / n;
+  for (let i = 0; i < n; i++) { const v = Math.abs(Math.sin(i * 0.31 + tt / 600) * Math.sin(i * 0.07 + st.seed + tt / 1700)); ctx.fillStyle = rgba(i / n > 0.5 ? P.up : P.hl, 0.5); ctx.fillRect(W * 0.08 + i * bw, H * 0.84 - v * 60 * s, bw * 0.6, v * 60 * s); }
+  drawBrand(ctx, P, s, W * 0.94, H * 0.06);
+  drawQuoteLine(ctx, P, s, info, W * 0.08, H * 0.92, W * 0.5);
+}
+
+function renderFlow(ctx, W, H, P, s, rng, info, sim, t) {
+  const mv = moving(), tt = mv ? t : 0, cs = simCandles(sim), d = cs.map(c => c.c), last = d[d.length - 1], ch = last / d[0] - 1;
+  const lo = sim.lo, hi = sim.hi, y0 = H * 0.34, y1 = H * 0.78, n = d.length;
+  const mid = x => { const f = clamp(x / W, 0, 1) * (n - 1), i = Math.floor(f), k = f - i, a = d[i], b = d[Math.min(n - 1, i + 1)]; return y1 - ((a + (b - a) * k) - lo) / (hi - lo || 1) * (y1 - y0); };
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  const strands = 46;
+  for (let k = 0; k < strands; k++) {
+    const r2 = mulberry32(st.seed + k * 313), ph = r2() * 6.28, amp = (0.3 + r2()) * 70 * s, fq = 0.8 + r2() * 2.2, off = (k / (strands - 1) - 0.5);
+    const col = k % 7 === 0 ? P.ink : k % 3 === 0 ? P.down : P.hl;
+    ctx.beginPath();
+    for (let x = -10; x <= W + 10; x += 8 * s) {
+      const u = x / W, spread = 0.25 + 0.75 * Math.abs(Math.sin(u * Math.PI * 1.3 + tt / 4000 + 0.6));
+      const y = mid(x) + off * 260 * s * spread + Math.sin(u * fq * 6.28 + ph + tt / (1100 + k * 13)) * amp * spread;
+      x === -10 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = rgba(col, k % 7 === 0 ? 0.5 : 0.22); ctx.lineWidth = (k % 7 === 0 ? 1.8 : 1.2) * s; ctx.stroke();
+  }
+  ctx.beginPath(); for (let x = 0; x <= W; x += 6 * s) { const y = mid(x); x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+  ctx.strokeStyle = rgba(P.ink, 0.85); ctx.lineWidth = 2.6 * s; if (st.glow) { ctx.shadowColor = P.hl; ctx.shadowBlur = 24 * s; } ctx.stroke(); ctx.shadowBlur = 0;
+  ctx.restore();
+  // a scanning cursor that sweeps across
+  const sx = mv ? (tt / 9 % (W * 1.2)) - W * 0.1 : W * 0.7;
+  const g = ctx.createLinearGradient(sx - 120 * s, 0, sx, 0); g.addColorStop(0, rgba(P.hl, 0)); g.addColorStop(1, rgba(P.hl, 0.12));
+  ctx.fillStyle = g; ctx.fillRect(sx - 120 * s, H * 0.28, 120 * s, H * 0.56);
+  ctx.fillStyle = rgba(P.hl, 0.6); ctx.fillRect(sx, H * 0.28, 1.5 * s, H * 0.56);
+  drawHeader(ctx, P, s, info, W * 0.08, H * 0.2, ch, "ORDER FLOW · STREAMS");
+  ctx.textAlign = "right"; ctx.font = font(700, 64 * s, F_DISP); ctx.fillStyle = P.ink; ctx.fillText(fmt(last, st.market), W * 0.92, H * 0.9);
+  drawBrand(ctx, P, s, W * 0.94, H * 0.06);
+  drawQuoteLine(ctx, P, s, info, W * 0.08, H * 0.905, W * 0.5);
+}
+
+const RENDER = { candles: renderCandles, terminal: renderTerminal, depth: renderDepth, heatmap: renderHeatmap, fib: renderFib, quote: renderQuote, line: renderLine, cards: renderCards, hud: renderHud, vortex: renderVortex, flow: renderFlow };
 
 function drawFrame(ctx, W, H, sim, t) {
-  const P = PALETTES[st.pal] || PALETTES.neon, s = Math.min(W / 1920, H / 1080);
+  const P = palette(), s = Math.min(W / 1920, H / 1080);
   drawBg(ctx, W, H, P, s);
   ctx.save(); (RENDER[st.style] || renderCandles)(ctx, W, H, P, s, mulberry32(st.seed), sim.info, sim, t); ctx.restore();
-  ctx.save(); drawMark(ctx, W, H, P, s); ctx.restore();
+  if (st.style !== "hud") { ctx.save(); drawMark(ctx, W, H, P, s); ctx.restore(); }
 }
 
 root.AlgoWalls = {
@@ -488,6 +745,9 @@ root.AlgoWalls = {
   get settings() { return st; },
   setSettings(next) { st = { ...DEFAULTS, ...next }; },
   setLogo(img) { logoImg = img || null; },
+  setPhoto(img) { photoImg = img || null; photoId++; },
+  hasPhoto() { return !!photoImg; },
+  palette,
   makeSim, stepSim, drawFrame, moving,
 };
 })(typeof window !== "undefined" ? window : this);

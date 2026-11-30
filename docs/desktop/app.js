@@ -31,11 +31,13 @@ const RESOLUTIONS = [
 const UI_DEFAULTS = { showClock: EXT, showSearch: true, res: "auto", logo: "" };
 let st = { ...AW.DEFAULTS, ...UI_DEFAULTS };
 
+const PHOTO_KEY = "algoali.desktop.photo";
 const store = {
-  async get() {
+  async get(key = KEY) {
     try {
-      if (EXT && chrome.storage) { const r = await chrome.storage.local.get(KEY); return r[KEY] || null; }
-      return JSON.parse(localStorage.getItem(KEY) || "null");
+      if (EXT && chrome.storage) { const r = await chrome.storage.local.get(key); return r[key] || null; }
+      const v = localStorage.getItem(key);
+      return key === KEY ? JSON.parse(v || "null") : v;
     } catch (e) { return null; }
   },
   save() {
@@ -44,10 +46,18 @@ const store = {
       else localStorage.setItem(KEY, JSON.stringify(st));
     } catch (e) {}
   },
+  // The photo is big, so it is kept apart from the settings.
+  savePhoto(dataUrl) {
+    try {
+      if (EXT && chrome.storage) { if (dataUrl) chrome.storage.local.set({ [PHOTO_KEY]: dataUrl }); else chrome.storage.local.remove(PHOTO_KEY); return true; }
+      if (dataUrl) localStorage.setItem(PHOTO_KEY, dataUrl); else localStorage.removeItem(PHOTO_KEY);
+      return true;
+    } catch (e) { return false; }
+  },
 };
 
 // Live mode reads its settings from the link, so Lively / Plash show exactly what was designed.
-const LINK_KEYS = { style: "s", pal: "p", market: "m", symbol: "y", customSymbol: "cy", trend: "t", speed: "v", quoteIdx: "qi", customQuote: "q", showQuote: "sq", name: "n", company: "c", seed: "r", showClock: "ck" };
+const LINK_KEYS = { style: "s", pal: "p", market: "m", symbol: "y", customSymbol: "cy", trend: "t", speed: "v", quoteIdx: "qi", customQuote: "q", showQuote: "sq", name: "n", company: "c", seed: "r", showClock: "ck", cUp: "cu", cDown: "cd", cAcc: "ca", glow: "g", showGrid: "gr" };
 function fromLink() {
   const out = {};
   for (const [k, short] of Object.entries(LINK_KEYS)) {
@@ -135,6 +145,44 @@ function readLogo(file) {
   fr.readAsDataURL(file);
 }
 
+/* ---------- photo ---------- */
+let photoUrl = "";
+function loadPhoto(url) {
+  photoUrl = url || "";
+  const prev = $("photoPrev");
+  if (!photoUrl) {
+    AW.setPhoto(null);
+    if (prev) { prev.style.backgroundImage = ""; prev.classList.remove("has"); prev.textContent = "No photo yet"; $("photoRemove").hidden = true; }
+    thumbsSoon(); kick(); return;
+  }
+  const im = new Image();
+  im.onload = () => {
+    AW.setPhoto(im);
+    if (prev) { prev.style.backgroundImage = `url("${photoUrl}")`; prev.classList.add("has"); prev.textContent = ""; $("photoRemove").hidden = false; }
+    thumbsSoon(); kick();
+  };
+  im.src = photoUrl;
+}
+function readPhoto(file) {
+  const fr = new FileReader();
+  fr.onload = () => {
+    const im = new Image();
+    im.onload = () => {
+      // Keep it at most 4K on the long side so storage stays small.
+      const k = Math.min(1, 3840 / Math.max(im.width, im.height));
+      const c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+      c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+      let url = c.toDataURL("image/jpeg", 0.9);
+      if (!store.savePhoto(url)) { url = c.toDataURL("image/jpeg", 0.7); if (!store.savePhoto(url)) status("Photo is too big to remember. It shows now but not after reload."); }
+      set({ usePhoto: true });
+      loadPhoto(url);
+    };
+    im.onerror = () => status("This file could not be opened. Try a JPG or PNG.");
+    im.src = fr.result;
+  };
+  fr.readAsDataURL(file);
+}
+
 /* ---------- panel ---------- */
 function thumbs() {
   const saved = st;
@@ -156,9 +204,9 @@ function buildPanel() {
     sw.appendChild(b);
   });
   const pw = $("swatches");
-  Object.entries(AW.PALETTES).forEach(([id, P]) => {
+  [...Object.entries(AW.PALETTES), ["custom", { name: "Your colors" }]].forEach(([id, P]) => {
     const b = document.createElement("button"); b.type = "button"; b.className = "swatch"; b.dataset.pal = id; b.title = P.name; b.setAttribute("aria-label", P.name);
-    const i = document.createElement("i"); i.style.background = `linear-gradient(135deg, ${P.up} 0 50%, ${P.down} 50% 100%)`; b.appendChild(i);
+    const i = document.createElement("i"); if (id === "custom") b.classList.add("custom"); else i.style.background = `linear-gradient(135deg, ${P.up} 0 50%, ${P.down} 50% 100%)`; b.appendChild(i);
     b.addEventListener("click", () => set({ pal: id }));
     pw.appendChild(b);
   });
@@ -178,6 +226,11 @@ function syncPanel() {
   for (const id of ["customSymbol", "trend", "customQuote", "name", "company", "res"]) $(id).value = st[id];
   $("speed").value = String(st.speed); $("quoteIdx").value = String(st.quoteIdx);
   $("showQuote").checked = st.showQuote; $("showClock").checked = st.showClock; $("showSearch").checked = st.showSearch;
+  for (const id of ["cUp", "cDown", "cAcc"]) $(id).value = st[id];
+  $("customBox").hidden = st.pal !== "custom";
+  $("glow").checked = st.glow; $("showGrid").checked = st.showGrid; $("usePhoto").checked = st.usePhoto;
+  $("photoDim").value = st.photoDim; $("photoDimVal").textContent = st.photoDim + "%";
+  $("photoBlur").value = st.photoBlur; $("photoBlurVal").textContent = st.photoBlur ? st.photoBlur + "px" : "off";
 }
 
 const RESEED = ["market", "symbol", "customSymbol", "trend", "seed"];
@@ -188,6 +241,7 @@ function set(patch, opts = {}) {
   store.save();
   if (reseed) resetSim(); else applySettings();
   if (!opts.typing) syncPanel();
+  else if ("pal" in patch) { $("customBox").hidden = st.pal !== "custom"; document.querySelectorAll(".swatch").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.pal === st.pal))); }
   syncOverlays();
   if (!opts.typing || "name" in patch || "company" in patch) thumbsSoon();
   kick();
@@ -215,11 +269,24 @@ function bind() {
   $("logoFile").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; if (f) readLogo(f); e.target.value = ""; });
   $("logoRemove").addEventListener("click", () => { st.logo = ""; store.save(); loadLogo(); });
   $("download").addEventListener("click", download);
+  document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+  for (const id of ["cUp", "cDown", "cAcc"]) $(id).addEventListener("input", e => set({ [id]: e.target.value, pal: "custom" }, { typing: true }));
+  for (const id of ["glow", "showGrid", "usePhoto"]) $(id).addEventListener("change", e => set({ [id]: e.target.checked }));
+  $("photoDim").addEventListener("input", e => { $("photoDimVal").textContent = e.target.value + "%"; set({ photoDim: Number(e.target.value) }, { typing: true }); });
+  $("photoBlur").addEventListener("input", e => { $("photoBlurVal").textContent = e.target.value + "px"; set({ photoBlur: Number(e.target.value) }, { typing: true }); });
+  $("photoFile").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; if (f) readPhoto(f); e.target.value = ""; });
+  $("photoRemove").addEventListener("click", () => { store.savePhoto(""); loadPhoto(""); });
   $("copyLive").addEventListener("click", copyLive);
   $("search").addEventListener("submit", e => {
     e.preventDefault(); const text = $("q").value.trim();
     if (text && HAS_SEARCH) chrome.search.query({ text, disposition: "CURRENT_TAB" });
   });
+}
+
+function showTab(name) {
+  document.querySelectorAll(".tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
+  document.querySelectorAll(".page").forEach(p => { p.hidden = p.dataset.page !== name; });
+  try { localStorage.setItem("algoali.tab", name); } catch (e) {}
 }
 
 /* ---------- saving ---------- */
@@ -266,6 +333,9 @@ async function init() {
   resetSim();
   if (!LIVE) {
     buildPanel(); syncPanel(); bind(); loadLogo();
+    loadPhoto(await store.get(PHOTO_KEY));
+    let tab = "design"; try { tab = localStorage.getItem("algoali.tab") || "design"; } catch (e) {}
+    showTab(tab);
     $("searchRow").hidden = !HAS_SEARCH;
     // On the website the panel is the point, so start with it open on wide screens.
     if (!EXT && innerWidth > 900 && !saved) $("panel").hidden = false;

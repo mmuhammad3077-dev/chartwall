@@ -27,62 +27,108 @@
     <button id="close" class="x" type="button" aria-label="Close">✕</button>
   </header>
 
-  <section class="group">
-    <h3>Style</h3>
-    <div id="styles" class="styles"></div>
-  </section>
+  <nav class="tabs" role="tablist">
+    <button type="button" role="tab" data-tab="design" aria-selected="true">Design</button>
+    <button type="button" role="tab" data-tab="photo">Photo</button>
+    <button type="button" role="tab" data-tab="market">Market</button>
+    <button type="button" role="tab" data-tab="text">Text</button>
+    <button type="button" role="tab" data-tab="save">Save</button>
+  </nav>
 
-  <section class="group">
-    <h3>Colors</h3>
-    <div id="swatches" class="swatches"></div>
-  </section>
+  <div class="page" data-page="design">
+    <section class="group">
+      <h3>Style</h3>
+      <div id="styles" class="styles"></div>
+    </section>
+    <section class="group">
+      <h3>Colors</h3>
+      <div id="swatches" class="swatches"></div>
+    </section>
+    <section class="group" id="customBox" hidden>
+      <h3>Your colors</h3>
+      <div class="pickers">
+        <label>Up<input id="cUp" type="color"></label>
+        <label>Down<input id="cDown" type="color"></label>
+        <label>Accent<input id="cAcc" type="color"></label>
+      </div>
+    </section>
+    <section class="group two">
+      <label>Movement<select id="speed"><option value="0">Still</option><option value="1">Slow</option><option value="2">Normal</option><option value="3">Fast</option></select></label>
+      <label>&nbsp;<button id="reseed" type="button" class="btn ghost">New chart</button></label>
+    </section>
+    <section class="group">
+      <label class="check"><input id="glow" type="checkbox"> Glow on lines</label>
+      <label class="check"><input id="showGrid" type="checkbox"> Background grid</label>
+    </section>
+  </div>
 
-  <section class="group two">
-    <label>Market<select id="market"><option value="crypto">Crypto</option><option value="forex">Forex &amp; gold</option><option value="stocks">Stocks</option></select></label>
-    <label>Symbol<select id="symbol"></select></label>
-    <label>Own symbol<input id="customSymbol" type="text" maxlength="14" placeholder="e.g. XAU/USD"></label>
-    <label>Trend<select id="trend"><option value="bull">Bullish</option><option value="bear">Bearish</option><option value="range">Range</option></select></label>
-    <label>Movement<select id="speed"><option value="0">Still</option><option value="1">Slow</option><option value="2">Normal</option><option value="3">Fast</option></select></label>
-    <label>&nbsp;<button id="reseed" type="button" class="btn ghost">New chart</button></label>
-  </section>
+  <div class="page" data-page="photo" hidden>
+    <section class="group">
+      <h3>Your photo behind the chart</h3>
+      <p class="hint">Pick any photo. The moving chart runs on top of it.</p>
+      <div class="photo-prev" id="photoPrev">No photo yet</div>
+      <div class="row">
+        <label class="btn file">Choose photo<input id="photoFile" type="file" accept="image/*"></label>
+        <button id="photoRemove" type="button" class="btn ghost" hidden>Remove</button>
+      </div>
+      <label class="check"><input id="usePhoto" type="checkbox"> Show photo</label>
+    </section>
+    <section class="group">
+      <h3>Darkness <span id="photoDimVal" class="val"></span></h3>
+      <input id="photoDim" type="range" min="0" max="90" step="1">
+      <h3>Blur <span id="photoBlurVal" class="val"></span></h3>
+      <input id="photoBlur" type="range" min="0" max="24" step="1">
+      <p class="hint">More dark = clearer chart. 50 to 65% works well.</p>
+    </section>
+  </div>
 
-  <section class="group">
-    <h3>Quote</h3>
-    <select id="quoteIdx"></select>
-    <input id="customQuote" type="text" maxlength="80" placeholder="Or write your own quote">
-    <label class="check"><input id="showQuote" type="checkbox"> Show quote</label>
-  </section>
+  <div class="page" data-page="market" hidden>
+    <section class="group two">
+      <label>Market<select id="market"><option value="crypto">Crypto</option><option value="forex">Forex &amp; gold</option><option value="stocks">Stocks</option></select></label>
+      <label>Symbol<select id="symbol"></select></label>
+      <label>Own symbol<input id="customSymbol" type="text" maxlength="14" placeholder="e.g. XAU/USD"></label>
+      <label>Trend<select id="trend"><option value="bull">Bullish</option><option value="bear">Bearish</option><option value="range">Range</option></select></label>
+    </section>
+  </div>
 
-  <section class="group">
-    <h3>Your branding</h3>
-    <input id="name" type="text" maxlength="28" placeholder="Name (e.g. Ali)">
-    <input id="company" type="text" maxlength="32" placeholder="Company or channel (e.g. Algo Ali)">
-    <div class="logo-row">
-      <div id="logoPrev" class="logo-prev">Logo</div>
-      <label class="btn ghost file">Upload logo<input id="logoFile" type="file" accept="image/*"></label>
-      <button id="logoRemove" type="button" class="btn ghost" hidden>Remove</button>
-    </div>
-  </section>
+  <div class="page" data-page="text" hidden>
+    <section class="group">
+      <h3>Quote</h3>
+      <select id="quoteIdx"></select>
+      <input id="customQuote" type="text" maxlength="80" placeholder="Or write your own quote">
+      <label class="check"><input id="showQuote" type="checkbox"> Show quote</label>
+    </section>
+    <section class="group">
+      <h3>Your branding</h3>
+      <input id="name" type="text" maxlength="28" placeholder="Name (e.g. Ali)">
+      <input id="company" type="text" maxlength="32" placeholder="Company or channel (e.g. Algo Ali)">
+      <div class="logo-row">
+        <div id="logoPrev" class="logo-prev">Logo</div>
+        <label class="btn ghost file">Upload logo<input id="logoFile" type="file" accept="image/*"></label>
+        <button id="logoRemove" type="button" class="btn ghost" hidden>Remove</button>
+      </div>
+    </section>
+  </div>
 
-  <section class="group" id="tabGroup">
-    <h3>This screen</h3>
-    <label class="check"><input id="showClock" type="checkbox"> Show clock</label>
-    <label class="check" id="searchRow" hidden><input id="showSearch" type="checkbox"> Show search box</label>
-  </section>
-
-  <section class="group">
-    <h3>Desktop wallpaper</h3>
-    <select id="res"></select>
-    <button id="download" type="button" class="btn">Download PNG</button>
-    <p class="hint">Windows: right-click the file, <b>Set as desktop background</b>. Mac: right-click, <b>Set Desktop Picture</b>.</p>
-  </section>
-
-  <section class="group">
-    <h3>Moving (live) wallpaper</h3>
-    <button id="copyLive" type="button" class="btn ghost">Copy live wallpaper link</button>
-    <p class="hint">Paste the link in <b>Lively Wallpaper</b> (Windows, free) or <b>Plash</b> (Mac, free) to get moving candles on your desktop.</p>
-    <p id="status" class="status" role="status"></p>
-  </section>
+  <div class="page" data-page="save" hidden>
+    <section class="group">
+      <h3>Desktop wallpaper</h3>
+      <select id="res"></select>
+      <button id="download" type="button" class="btn">Download PNG</button>
+      <p class="hint">Windows: right-click the file, <b>Set as desktop background</b>. Mac: right-click, <b>Set Desktop Picture</b>.</p>
+    </section>
+    <section class="group">
+      <h3>Moving (live) wallpaper</h3>
+      <button id="copyLive" type="button" class="btn ghost">Copy live wallpaper link</button>
+      <p class="hint">Paste the link in <b>Lively Wallpaper</b> (Windows, free) or <b>Plash</b> (Mac, free) to get moving candles on your desktop. Your photo and logo stay on this computer, so they are not in the link.</p>
+    </section>
+    <section class="group" id="tabGroup">
+      <h3>This screen</h3>
+      <label class="check"><input id="showClock" type="checkbox"> Show clock</label>
+      <label class="check" id="searchRow" hidden><input id="showSearch" type="checkbox"> Show search box</label>
+    </section>
+  </div>
+  <p id="status" class="status" role="status"></p>
 
   <p class="fine">Prices are generated for design only. They are not live market data.</p>
 </aside>
