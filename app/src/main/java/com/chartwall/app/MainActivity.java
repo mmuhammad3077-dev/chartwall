@@ -44,7 +44,7 @@ import java.util.Random;
 
 /** Settings screen, built in code (no XML layouts) so the app stays tiny. */
 public class MainActivity extends Activity {
-    private static final int PICK_LOGO = 41;
+    private static final int PICK_LOGO = 41, PICK_PHOTO = 42;
     private static final int BG = 0xFF080A0D, PANEL = 0xFF0E1217, RAISE = 0xFF1A2129, LINE = 0xFF222A33,
             INK = 0xFFDDE5EC, MUTE = 0xFF7B8A97, ACCENT = 0xFF7CC4FF;
 
@@ -137,7 +137,7 @@ public class MainActivity extends Activity {
             card.setBackground(rounded(PANEL, px(14), ACCENT));
             TextView ct = text("Algo Ali Pro", 17, INK, disp);
             card.addView(ct);
-            TextView cd = text("Sab 6 styles aur 5 colors, apna logo aur company name, aur watermark nahi. Ek dafa ki payment.", 13, MUTE, null);
+            TextView cd = text("Sab 8 styles, 11 colors aur apne colors, apni photo ke upar chart, apna logo aur company name, aur watermark nahi. Ek dafa ki payment.", 13, MUTE, null);
             cd.setPadding(0, px(4), 0, px(10));
             card.addView(cd);
             proButton = button(proPrice != null ? "Unlock Pro · " + proPrice : "Unlock Pro", true);
@@ -149,7 +149,7 @@ public class MainActivity extends Activity {
         }
 
         DisplayMetrics dm = getResources().getDisplayMetrics();
-        int pw = Math.min(px(250), Math.round(dm.widthPixels * 0.62f));
+        int pw = Math.min(px(230), Math.round(dm.widthPixels * 0.58f));
         LinearLayout frame = new LinearLayout(this);
         frame.setPadding(px(7), px(7), px(7), px(7));
         frame.setBackground(rounded(0xFF000000, px(28), LINE));
@@ -161,22 +161,169 @@ public class MainActivity extends Activity {
 
         Button setBtn = button("Set as live wallpaper", true);
         setBtn.setOnClickListener(v -> setLiveWallpaper());
-        root.addView(setBtn, fullWidth(px(18)));
+        root.addView(setBtn, fullWidth(px(16)));
 
-        section(root, "Lock screen clock");
-        root.addView(chips(new String[]{"Big clock (lock screen chart lower)", "Small clock"}, () -> cfg.bigClock ? 0 : 1, i -> { cfg.bigClock = i == 0; changed(false); }));
+        // Tabs: one page for each job, so the screen stays short and tidy.
+        String[] tabNames = {"Design", "Photo", "Market", "Text", "Screen"};
+        LinearLayout[] pages = new LinearLayout[tabNames.length];
+        for (int i = 0; i < pages.length; i++) { pages[i] = new LinearLayout(this); pages[i].setOrientation(LinearLayout.VERTICAL); }
+        LinearLayout tabBar = new LinearLayout(this);
+        tabBar.setBackground(rounded(PANEL, px(14), LINE));
+        tabBar.setPadding(px(4), px(4), px(4), px(4));
+        TextView[] tabViews = new TextView[tabNames.length];
+        for (int i = 0; i < tabNames.length; i++) {
+            final int idx = i;
+            TextView t = text(tabNames[i], 13, MUTE, Typeface.DEFAULT_BOLD);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, px(10), 0, px(10));
+            t.setOnClickListener(v -> showTab(idx, tabViews, pages));
+            tabViews[i] = t;
+            tabBar.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        root.addView(tabBar, fullWidth(px(18)));
+        for (LinearLayout pg : pages) root.addView(pg, fullWidth(px(4)));
 
+        buildDesign(pages[0]);
+        buildPhoto(pages[1]);
+        buildMarket(pages[2]);
+        buildText(pages[3]);
+        buildScreen(pages[4]);
+        showTab(0, tabViews, pages);
+        return scroll;
+    }
+
+    private void showTab(int idx, TextView[] tabs, LinearLayout[] pages) {
+        for (int i = 0; i < tabs.length; i++) {
+            boolean on = i == idx;
+            tabs[i].setTextColor(on ? 0xFF04121F : MUTE);
+            tabs[i].setBackground(on ? rounded(ACCENT, px(10), 0) : null);
+            pages[i].setVisibility(on ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    /* ---------- tab: design ---------- */
+    private View customColors;
+
+    private void buildDesign(LinearLayout root) {
         section(root, "Style");
         String[] styleLabels = new String[Config.STYLES.length];
         for (int i = 0; i < styleLabels.length; i++) styleLabels[i] = proLabel(Config.STYLE_NAMES[i], Config.isFreeStyle(Config.STYLES[i]));
         root.addView(chips(styleLabels, () -> indexOf(Config.STYLES, cfg.style), i -> { cfg.style = Config.STYLES[i]; changed(false); }));
 
         section(root, "Colors");
-        String[] pn = new String[Palette.ALL.length];
-        for (int i = 0; i < pn.length; i++) pn[i] = proLabel(Palette.ALL[i].name, Config.isFreePalette(Palette.ALL[i].id));
-        root.addView(chips(pn, () -> { for (int i = 0; i < Palette.ALL.length; i++) if (Palette.ALL[i].id.equals(cfg.pal)) return i; return 0; },
-                i -> { cfg.pal = Palette.ALL[i].id; changed(false); }));
+        String[] pn = new String[Palette.ALL.length + 1];
+        for (int i = 0; i < Palette.ALL.length; i++) pn[i] = proLabel(Palette.ALL[i].name, Config.isFreePalette(Palette.ALL[i].id));
+        pn[Palette.ALL.length] = proLabel("Apne colors", false);
+        root.addView(chips(pn, () -> {
+                    if (Palette.CUSTOM.equals(cfg.pal)) return Palette.ALL.length;
+                    for (int i = 0; i < Palette.ALL.length; i++) if (Palette.ALL[i].id.equals(cfg.pal)) return i;
+                    return 0;
+                },
+                i -> { cfg.pal = i == Palette.ALL.length ? Palette.CUSTOM : Palette.ALL[i].id; changed(false); }));
 
+        LinearLayout cc = new LinearLayout(this);
+        cc.setOrientation(LinearLayout.VERTICAL);
+        section(cc, "Up candle color");
+        cc.addView(colorRow(() -> cfg.cUp, v -> cfg.cUp = v));
+        section(cc, "Down candle color");
+        cc.addView(colorRow(() -> cfg.cDown, v -> cfg.cDown = v));
+        section(cc, "Accent color (text and lines)");
+        cc.addView(colorRow(() -> cfg.cAcc, v -> cfg.cAcc = v));
+        customColors = cc;
+        root.addView(cc);
+        refreshers.add(() -> customColors.setVisibility(Palette.CUSTOM.equals(cfg.pal) ? View.VISIBLE : View.GONE));
+        customColors.setVisibility(Palette.CUSTOM.equals(cfg.pal) ? View.VISIBLE : View.GONE);
+
+        section(root, "Candle speed");
+        root.addView(chips(Config.SPEED_NAMES, () -> cfg.speed, i -> { cfg.speed = i; changed(true); }));
+
+        Button shuffle = button("New chart", false);
+        shuffle.setOnClickListener(v -> { cfg.seed = new Random().nextInt(Integer.MAX_VALUE); changed(true); });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = px(18);
+        root.addView(shuffle, lp);
+    }
+
+    private View colorRow(IntGetter get, IntSetter set) {
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        hs.addView(row);
+        ArrayList<View> dots = new ArrayList<>();
+        Runnable refresh = () -> {
+            for (int i = 0; i < dots.size(); i++) {
+                int col = Palette.PICKS[i];
+                GradientDrawable g = new GradientDrawable();
+                g.setShape(GradientDrawable.OVAL); g.setColor(col);
+                g.setStroke(px(get.get() == col ? 3 : 1), get.get() == col ? INK : LINE);
+                dots.get(i).setBackground(g);
+            }
+        };
+        for (int col : Palette.PICKS) {
+            View d = new View(this);
+            d.setOnClickListener(v -> { set.set(col); changed(false); refreshAll(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(34), px(34));
+            lp.rightMargin = px(10);
+            row.addView(d, lp);
+            dots.add(d);
+        }
+        refreshers.add(refresh);
+        refresh.run();
+        return hs;
+    }
+
+    /* ---------- tab: photo ---------- */
+    private TextView photoState;
+
+    private void buildPhoto(LinearLayout root) {
+        TextView intro = text("Apni koi bhi photo lagao. Moving chart us ke upar chalega.", 14, INK, null);
+        intro.setPadding(0, px(16), 0, 0);
+        root.addView(intro);
+        section(root, cfg.pro ? "Your photo" : "Your photo · PRO");
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        Button pick = button("Choose photo", true);
+        pick.setOnClickListener(v -> pickImage(PICK_PHOTO));
+        Button rm = button("Remove", false);
+        rm.setOnClickListener(v -> { new File(getFilesDir(), Config.PHOTO_FILE).delete(); cfg.photo = null; updatePhotoState(); changed(false); });
+        row.addView(pick);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.leftMargin = px(10);
+        row.addView(rm, rlp);
+        root.addView(row);
+        photoState = text("", 12, MUTE, mono);
+        photoState.setPadding(0, px(8), 0, 0);
+        root.addView(photoState);
+
+        CheckBox use = check("Show photo behind the chart", cfg.usePhoto, c -> { cfg.usePhoto = c; changed(false); });
+        root.addView(use, fullWidth(px(10)));
+
+        section(root, "Photo darkness");
+        TextView val = text(cfg.photoDim + "%", 12, MUTE, mono);
+        android.widget.SeekBar dim = new android.widget.SeekBar(this);
+        dim.setMax(90);
+        dim.setProgress(cfg.photoDim);
+        dim.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+        dim.setThumbTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+        dim.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar b, int v, boolean user) { if (user) { cfg.photoDim = v; val.setText(v + "%"); preview.setConfig(cfg, false); } }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar b) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar b) { changed(false); }
+        });
+        root.addView(dim, fullWidth(0));
+        root.addView(val);
+        TextView tip = text("Zyada dark = chart zyada saaf. 50-65% achha rehta hai.", 12, MUTE, null);
+        tip.setPadding(0, px(6), 0, 0);
+        root.addView(tip);
+        updatePhotoState();
+    }
+
+    private void updatePhotoState() {
+        if (photoState != null) photoState.setText(cfg.photo != null ? "Photo lagi hui hai." : "Abhi koi photo nahi. Plain background use ho raha hai.");
+    }
+
+    /* ---------- tab: market ---------- */
+    private void buildMarket(LinearLayout root) {
         section(root, "Market");
         root.addView(chips(Config.MARKET_NAMES, () -> indexOf(Config.MARKETS, cfg.market), i -> {
             cfg.market = Config.MARKETS[i];
@@ -204,10 +351,10 @@ public class MainActivity extends Activity {
 
         section(root, "Mood");
         root.addView(chips(Config.TREND_NAMES, () -> indexOf(Config.TRENDS, cfg.trend), i -> { cfg.trend = Config.TRENDS[i]; changed(true); }));
+    }
 
-        section(root, "Candle speed");
-        root.addView(chips(Config.SPEED_NAMES, () -> cfg.speed, i -> { cfg.speed = i; changed(true); }));
-
+    /* ---------- tab: text and branding ---------- */
+    private void buildText(LinearLayout root) {
         section(root, "Quote");
         quoteEdit = input("Apna trading rule likho", 90);
         quoteEdit.setText(cfg.quote);
@@ -218,20 +365,11 @@ public class MainActivity extends Activity {
         Button next = button("Next quote", false);
         next.setOnClickListener(v -> { quoteIdx = (quoteIdx + 1) % Config.QUOTES.length; quoteEdit.setText(Config.QUOTES[quoteIdx]); });
         qrow.addView(next);
-        CheckBox show = new CheckBox(this);
-        show.setText("Show quote");
-        show.setTextColor(INK);
-        show.setChecked(cfg.showQuote);
-        show.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
-        show.setOnCheckedChangeListener((v, c) -> { cfg.showQuote = c; changed(false); });
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         slp.leftMargin = px(14);
-        qrow.addView(show, slp);
+        qrow.addView(check("Show quote", cfg.showQuote, c -> { cfg.showQuote = c; changed(false); }), slp);
         root.addView(qrow, fullWidth(px(8)));
 
-        TextView bh = text("Your branding", 18, INK, disp);
-        bh.setPadding(0, px(26), 0, 0);
-        root.addView(bh);
         section(root, "Your name");
         EditText name = input("Ali Muhammad", 28);
         name.setText(cfg.name);
@@ -246,7 +384,7 @@ public class MainActivity extends Activity {
         LinearLayout lrow = new LinearLayout(this);
         lrow.setGravity(Gravity.CENTER_VERTICAL);
         Button up = button("Upload logo", false);
-        up.setOnClickListener(v -> pickLogo());
+        up.setOnClickListener(v -> pickImage(PICK_LOGO));
         Button rm = button("Remove", false);
         rm.setOnClickListener(v -> { new File(getFilesDir(), Config.LOGO_FILE).delete(); cfg.logo = null; updateLogoState(); changed(false); });
         lrow.addView(up);
@@ -258,29 +396,39 @@ public class MainActivity extends Activity {
         logoState.setPadding(0, px(6), 0, 0);
         root.addView(logoState);
         updateLogoState();
+    }
 
-        LinearLayout arow = new LinearLayout(this);
-        arow.setPadding(0, px(26), 0, 0);
-        Button shuffle = button("New chart", false);
-        shuffle.setOnClickListener(v -> { cfg.seed = new Random().nextInt(Integer.MAX_VALUE); changed(true); });
-        Button still = button("Save still image", false);
+    /* ---------- tab: screen ---------- */
+    private void buildScreen(LinearLayout root) {
+        section(root, "Lock screen clock");
+        root.addView(chips(new String[]{"Full screen (clock upar)", "Chart neeche (bara clock)"}, () -> cfg.fit, i -> { cfg.fit = i; changed(false); }));
+        TextView info = text("Phone ka clock Android khud lagata hai, app usay hata nahi sakti. "
+                + "\"Full screen\" mein wallpaper pura phone bharta hai aur clock us ke upar dikhta hai. "
+                + "Agar clock chart ko dhak raha ho to \"Chart neeche\" chuno, lock screen pe chart neeche khisak jayega.", 13, MUTE, null);
+        info.setPadding(0, px(10), 0, 0);
+        info.setLineSpacing(0, 1.25f);
+        root.addView(info);
+
+        section(root, "Save");
+        Button still = button("Save still image to gallery", false);
         still.setOnClickListener(v -> saveStill());
-        arow.addView(shuffle);
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        alp.leftMargin = px(10);
-        arow.addView(still, alp);
-        root.addView(arow);
-
-        Button setBtn2 = button("Set as live wallpaper", true);
-        setBtn2.setOnClickListener(v -> setLiveWallpaper());
-        root.addView(setBtn2, fullWidth(px(14)));
+        root.addView(still, fullWidth(0));
 
         TextView how = text("Set as live wallpaper dabao, phir Home screen ya Home and lock screen choose karo. "
                 + "Settings yahan badlo, wallpaper khud update ho jayega. Screen band ho to animation ruk jati hai, is liye battery kam lagti hai.", 13, MUTE, null);
         how.setPadding(0, px(18), 0, 0);
         how.setLineSpacing(0, 1.25f);
         root.addView(how);
-        return scroll;
+    }
+
+    private CheckBox check(String label, boolean on, java.util.function.Consumer<Boolean> fn) {
+        CheckBox cb = new CheckBox(this);
+        cb.setText(label);
+        cb.setTextColor(INK);
+        cb.setChecked(on);
+        cb.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+        cb.setOnCheckedChangeListener((v, c) -> fn.accept(c));
+        return cb;
     }
 
     private void section(LinearLayout root, String label) {
@@ -433,7 +581,7 @@ public class MainActivity extends Activity {
             new AlertDialog.Builder(this)
                     .setTitle("Ye Pro features hain")
                     .setMessage("Aapne " + android.text.TextUtils.join(", ", locked) + " choose kiya hai jo Pro mein hai. "
-                            + "Pro unlock karo, ya free version lagao (Neon/Mono colors, Candles/Terminal/Quote style, sirf naam).")
+                            + "Pro unlock karo, ya free version lagao (Neon/Mono colors, Candles/Terminal/Quote style, sirf naam, photo ke bina).")
                     .setPositiveButton("Unlock Pro", (d, w) -> store.buy())
                     .setNegativeButton("Free wala lagao", (d, w) -> openWallpaperPicker())
                     .show();
@@ -457,22 +605,69 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void pickLogo() {
+    private void pickImage(int req) {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("image/*");
-        try { startActivityForResult(i, PICK_LOGO); }
+        try { startActivityForResult(i, req); }
         catch (ActivityNotFoundException e) {
             Intent g = new Intent(Intent.ACTION_GET_CONTENT); g.setType("image/*");
-            try { startActivityForResult(g, PICK_LOGO); } catch (ActivityNotFoundException ignored) { }
+            try { startActivityForResult(g, req); } catch (ActivityNotFoundException ignored) { }
         }
+    }
+
+    /** Saves the picked photo scaled to about screen size, so the wallpaper stays light on memory. */
+    private void savePhoto(Uri uri) {
+        try {
+            DisplayMetrics dm = new DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+            int target = Math.max(dm.widthPixels, dm.heightPixels);
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            try (InputStream in = getContentResolver().openInputStream(uri)) { BitmapFactory.decodeStream(in, null, o); }
+            int sample = 1;
+            while (Math.max(o.outWidth, o.outHeight) / (sample * 2) >= target) sample *= 2;
+            BitmapFactory.Options o2 = new BitmapFactory.Options();
+            o2.inSampleSize = sample;
+            Bitmap src;
+            try (InputStream in = getContentResolver().openInputStream(uri)) { src = BitmapFactory.decodeStream(in, null, o2); }
+            if (src == null) throw new IllegalStateException("decode");
+            src = rotateFromExif(uri, src);
+            float k = Math.min(1f, target / (float) Math.max(src.getWidth(), src.getHeight()));
+            if (k < 1f) src = Bitmap.createScaledBitmap(src, Math.round(src.getWidth() * k), Math.round(src.getHeight() * k), true);
+            try (FileOutputStream out = new FileOutputStream(new File(getFilesDir(), Config.PHOTO_FILE))) { src.compress(Bitmap.CompressFormat.JPEG, 90, out); }
+            cfg.photo = src;
+            cfg.usePhoto = true;
+            updatePhotoState();
+            changed(false);
+            refreshAll();
+        } catch (Throwable e) {
+            Toast.makeText(this, "Ye photo nahi khul saki. JPG ya PNG try karo.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** Camera photos are often stored sideways with a rotation tag; turn them upright. */
+    private Bitmap rotateFromExif(Uri uri, Bitmap src) {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) return src;
+            android.media.ExifInterface ex = new android.media.ExifInterface(in);
+            int o = ex.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL);
+            int deg = o == android.media.ExifInterface.ORIENTATION_ROTATE_90 ? 90 : o == android.media.ExifInterface.ORIENTATION_ROTATE_180 ? 180
+                    : o == android.media.ExifInterface.ORIENTATION_ROTATE_270 ? 270 : 0;
+            if (deg == 0) return src;
+            android.graphics.Matrix m = new android.graphics.Matrix();
+            m.postRotate(deg);
+            return Bitmap.createBitmap(src, 0, 0, src.getWidth(), src.getHeight(), m, true);
+        } catch (Throwable e) { return src; }
     }
 
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (req != PICK_LOGO || res != RESULT_OK || data == null || data.getData() == null) return;
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
+        if (req == PICK_PHOTO) { savePhoto(uri); return; }
+        if (req != PICK_LOGO) return;
         try {
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inJustDecodeBounds = true;

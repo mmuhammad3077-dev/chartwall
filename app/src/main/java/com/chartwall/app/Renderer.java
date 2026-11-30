@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.DashPathEffect;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
@@ -47,11 +48,20 @@ public final class Renderer {
     private boolean low;
     /** True while the lock screen is showing. The big-clock layout is only used there, so the home screen gets the full chart. */
     public boolean onLockScreen = true;
-    private float fy(float f) { return H * (low && f >= 0.3f ? START + (f - 0.3f) * K : f); }
+    /* "Full screen" layout: the design between 30% and 100% of the height is stretched up to start at 16%,
+       so the chart fills the whole phone and the phone's own clock simply sits on top of it. */
+    private static final float FULL_START = 0.16f, FULL_K = 0.84f / 0.7f;
+    private boolean full;
+    private float fy(float f) {
+        if (f < 0.3f) return H * f;
+        if (low) return H * (START + (f - 0.3f) * K);
+        if (full) return H * (FULL_START + (f - 0.3f) * FULL_K);
+        return H * f;
+    }
 
     public void draw(Canvas canvas, int width, int height, Config config, Sim simulation, long tMs) {
         c = canvas; W = width; H = height; s = W / 1080f; cfg = config; sim = simulation; t = tMs;
-        P = Palette.get(cfg.pal); mk = cfg.marketData(); low = cfg.bigClock && onLockScreen;
+        P = Palette.forConfig(cfg); mk = cfg.marketData(); low = cfg.fit == 1 && onLockScreen; full = cfg.fit == 0;
         drawBg();
         Random rng = new Random(cfg.seed);
         switch (cfg.style) {
@@ -60,6 +70,11 @@ public final class Renderer {
             case "heatmap": heatmap(rng); break;
             case "fib": fib(); break;
             case "quote": quote(); break;
+            case "line": bigLine(); break;
+            case "cards": cards(); break;
+            case "hud": hud(); break;
+            case "vortex": vortex(); break;
+            case "flow": flow(); break;
             default: candles();
         }
         if (!cfg.pro) watermark();
@@ -108,17 +123,30 @@ public final class Renderer {
 
     /* ---------- background (cached) ---------- */
     private void drawBg() {
-        String key = W + "|" + H + "|" + cfg.pal + "|" + cfg.seed;
+        boolean photo = cfg.photo != null && cfg.usePhoto;
+        String key = W + "|" + H + "|" + cfg.pal + "|" + cfg.seed + "|" + cfg.cUp + "|" + cfg.cDown + "|" + cfg.cAcc
+                + "|" + (photo ? System.identityHashCode(cfg.photo) + ":" + cfg.photoDim : "-");
         if (bg == null || !key.equals(bgKey)) {
             if (bg != null) bg.recycle();
             bg = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
             Canvas g = new Canvas(bg);
             Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
             g.drawColor(P.bg);
-            q.setShader(new RadialGradient(W * 0.78f, H * 0.58f, W * 1.1f, P.bg2, Palette.alpha(P.bg2, 0), Shader.TileMode.CLAMP));
-            g.drawRect(0, 0, W, H, q);
-            q.setShader(new RadialGradient(W * 0.1f, H * 0.1f, W * 0.9f, Palette.alpha(P.bg2, 0.5f), Palette.alpha(P.bg2, 0), Shader.TileMode.CLAMP));
-            g.drawRect(0, 0, W, H, q);
+            if (photo) {
+                // The user's photo fills the screen (cover fit), darkened with the palette color so the chart stays readable.
+                Bitmap ph = cfg.photo;
+                float sc = Math.max(W / (float) ph.getWidth(), H / (float) ph.getHeight());
+                Matrix m = new Matrix(); m.setScale(sc, sc);
+                m.postTranslate((W - ph.getWidth() * sc) / 2f, (H - ph.getHeight() * sc) / 2f);
+                g.drawBitmap(ph, m, new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG));
+                q.setColor(Palette.alpha(P.bg, Math.max(0, Math.min(95, cfg.photoDim)) / 100f));
+                g.drawRect(0, 0, W, H, q);
+            } else {
+                q.setShader(new RadialGradient(W * 0.78f, H * 0.58f, W * 1.1f, P.bg2, Palette.alpha(P.bg2, 0), Shader.TileMode.CLAMP));
+                g.drawRect(0, 0, W, H, q);
+                q.setShader(new RadialGradient(W * 0.1f, H * 0.1f, W * 0.9f, Palette.alpha(P.bg2, 0.5f), Palette.alpha(P.bg2, 0), Shader.TileMode.CLAMP));
+                g.drawRect(0, 0, W, H, q);
+            }
             q.setShader(null);
             q.setStyle(Paint.Style.STROKE); q.setStrokeWidth(Math.max(1, s)); q.setColor(Palette.alpha(P.hl, 0.045f));
             float step = 90 * s;
@@ -126,13 +154,14 @@ public final class Renderer {
             for (float y = step / 2; y < H; y += step) g.drawLine(0, y, W, y, q);
             q.setStyle(Paint.Style.FILL);
             Random rng = new Random(cfg.seed ^ 0x5bd1e995L);
-            int n = Math.round(W * (float) H / 900f);
+            int n = photo ? 0 : Math.round(W * (float) H / 900f);
             for (int i = 0; i < n; i++) {
                 q.setColor(Palette.alpha(P.ink, rng.nextFloat() * 0.035f));
                 float x = rng.nextFloat() * W, y = rng.nextFloat() * H;
                 g.drawRect(x, y, x + s * 1.5f, y + s * 1.5f, q);
             }
-            q.setShader(new RadialGradient(W / 2f, H / 2f, H * 0.75f, new int[]{0, 0, 0x8C000000}, new float[]{0, 0.33f, 1}, Shader.TileMode.CLAMP));
+            boolean light = Color.red(P.bg) + Color.green(P.bg) + Color.blue(P.bg) > 600;
+            q.setShader(new RadialGradient(W / 2f, H / 2f, H * 0.75f, new int[]{0, 0, light ? 0x1F000000 : 0x8C000000}, new float[]{0, 0.33f, 1}, Shader.TileMode.CLAMP));
             g.drawRect(0, 0, W, H, q);
             bgKey = key;
         }
@@ -540,5 +569,229 @@ public final class Renderer {
         c.drawText(lbl, x, sy1 + 64 * s, p);
         p.setColor(col); c.drawText(Market.pct(lastP / first - 1), x + p.measureText(lbl), sy1 + 64 * s, p);
         brand(x, sy1 + 120 * s);
+    }
+
+    /** A big area chart across the whole width with the price in large type. */
+    private void bigLine() {
+        List<Sim.Candle> cs = sim.candles();
+        int n = cs.size();
+        double lo = sim.lo, hi = sim.hi, first = cs.get(0).c, lastP = cs.get(n - 1).c;
+        int col = lastP >= first ? P.up : P.down;
+        float y0 = fy(0.5f), y1 = fy(0.9f);
+        float stp = W / (float) (n - 2), shift = sim.moving() ? (float) sim.f * stp : stp;
+        path.reset();
+        for (int i = 0; i < n; i++) {
+            float x = stp * i - shift + stp, y = Y(cs.get(i).c, lo, hi, y0, y1);
+            if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+        }
+        float lastX = stp * (n - 1) - shift + stp, lastY = Y(lastP, lo, hi, y0, y1);
+        Path area = new Path(path);
+        area.lineTo(lastX, H); area.lineTo(stp - shift, H); area.close();
+        fill(0); p.setShader(new LinearGradient(0, y0, 0, H, Palette.alpha(col, 0.32f), Palette.alpha(col, 0), Shader.TileMode.CLAMP));
+        c.drawPath(area, p); p.setShader(null);
+        stroke(col, 4 * s); p.setStrokeJoin(Paint.Join.ROUND); glow(col, 24 * s); c.drawPath(path, p); p.clearShadowLayer();
+        fill(col); c.drawCircle(lastX, lastY, 10 * s, p);
+        float x = W * 0.07f, y = fy(0.34f);
+        font(mono, 28 * s, P.dim, Paint.Align.LEFT); c.drawText(cfg.displaySymbol() + "  ·  1D", x, y, p);
+        float fs = 150 * s; font(disp, fs, P.ink, Paint.Align.LEFT);
+        String price = mk.fmt(lastP);
+        while (p.measureText(price) > W * 0.86f && fs > 60 * s) { fs -= 8 * s; p.setTextSize(fs); }
+        c.drawText(price, x, y + fs * 1.02f, p);
+        double ch = lastP / first - 1;
+        font(mono, 34 * s, col, Paint.Align.LEFT); c.drawText((ch >= 0 ? "▲ " : "▼ ") + Market.pct(ch), x, y + fs * 1.02f + 64 * s, p);
+        float qy = y + fs * 1.02f + 150 * s;
+        if (cfg.showQuote) {
+            font(dispSemi, 40 * s, Palette.alpha(P.ink, 0.88f), Paint.Align.LEFT);
+            List<String> lines = wrap(cfg.quoteText().toUpperCase(), W * 0.84f);
+            for (int i = 0; i < lines.size(); i++) c.drawText(lines.get(i), x, qy + i * 50 * s, p);
+            qy += lines.size() * 50 * s;
+        }
+        brand(x, qy + 10 * s);
+    }
+
+    /** Watchlist: six cards, each with a price and a mini chart. */
+    private void cards() {
+        String[] syms = new String[6]; double[] bases = new double[6];
+        String sel = cfg.displaySymbol();
+        syms[0] = sel; bases[0] = cfg.basePrice();
+        int k = 1;
+        for (int i = 0; i < mk.symbols.length && k < 6; i++) if (!mk.symbols[i].equalsIgnoreCase(sel)) { syms[k] = mk.symbols[i]; bases[k] = mk.prices[i]; k++; }
+        float x0 = W * 0.06f, gap = 26 * s, top = fy(0.36f), bottom = fy(0.8f);
+        float cw = (W * 0.88f - gap) / 2f, chh = (bottom - top - gap * 2) / 3f;
+        font(mono, 28 * s, P.hl, Paint.Align.LEFT); c.drawText("▌WATCHLIST", x0, top - 30 * s, p);
+        font(mono, 28 * s, P.dim, Paint.Align.RIGHT); c.drawText(mk.id.toUpperCase() + " · 24H", W * 0.94f, top - 30 * s, p);
+        for (int i = 0; i < 6; i++) {
+            float x = x0 + (i % 2) * (cw + gap), y = top + (i / 2) * (chh + gap);
+            double[] cl = new double[32];
+            if (i == 0) {
+                List<Sim.Candle> cs = sim.candles();
+                for (int j = 0; j < 32; j++) cl[j] = cs.get(Math.max(0, cs.size() - 32 + j)).c;
+            } else {
+                Random r2 = new Random(cfg.seed + i * 977L);
+                List<Sim.Candle> d = Sim.series(r2, 32, bases[i], mk.vol, r2.nextBoolean() ? "bull" : "bear");
+                for (int j = 0; j < 32; j++) cl[j] = d.get(j).c;
+                if (sim.moving()) cl[31] *= 1 + wob(t, i, (float) mk.vol * 0.8f);
+            }
+            double last = cl[31], ch = last / cl[0] - 1;
+            int col = ch >= 0 ? P.up : P.down;
+            fill(Palette.alpha(P.bg, 0.6f)); rect.set(x, y, x + cw, y + chh); c.drawRoundRect(rect, 22 * s, 22 * s, p);
+            stroke(i == 0 ? Palette.alpha(P.hl, 0.7f) : Palette.alpha(P.ink, 0.1f), (i == 0 ? 3 : 1.5f) * s); c.drawRoundRect(rect, 22 * s, 22 * s, p);
+            float px = x + 26 * s;
+            font(disp, 46 * s, P.ink, Paint.Align.LEFT); c.drawText(syms[i].replace("/USDT", ""), px, y + 64 * s, p);
+            font(mono, 26 * s, Palette.alpha(P.ink, 0.8f), Paint.Align.LEFT); c.drawText(mk.fmt(last), px, y + 104 * s, p);
+            font(mono, 26 * s, col, Paint.Align.LEFT); c.drawText(Market.pct(ch), px, y + 142 * s, p);
+            double mn = Double.MAX_VALUE, mx = -Double.MAX_VALUE;
+            for (double v : cl) { mn = Math.min(mn, v); mx = Math.max(mx, v); }
+            float sx0 = px, sx1 = x + cw - 26 * s, sy0 = y + Math.max(160 * s, chh * 0.5f), sy1 = y + chh - 24 * s;
+            if (sy1 - sy0 < 20 * s) continue;
+            path.reset();
+            for (int j = 0; j < 32; j++) {
+                float xx = sx0 + (sx1 - sx0) * j / 31f, yy = Y(cl[j], mn, mx == mn ? mn + 1 : mx, sy0, sy1);
+                if (j == 0) path.moveTo(xx, yy); else path.lineTo(xx, yy);
+            }
+            stroke(col, 3 * s); p.setStrokeJoin(Paint.Join.ROUND); c.drawPath(path, p);
+        }
+        quoteFooter(fy(0.88f));
+    }
+
+    /* ---------- "quant terminal" styles ---------- */
+    private float tt() { return sim.moving() ? t : 0; }
+
+    private void gauge(float cx, float cy, float r, float v, String label) {
+        rect.set(cx - r, cy - r, cx + r, cy + r);
+        stroke(Palette.alpha(P.ink, 0.1f), 9 * s); p.setStrokeCap(Paint.Cap.ROUND); c.drawArc(rect, 135, 270, false, p);
+        stroke(v >= 0.5f ? P.up : P.down, 9 * s); p.setStrokeCap(Paint.Cap.ROUND); c.drawArc(rect, 135, 270 * clamp(v, 0, 1), false, p);
+        font(mono, r * 0.55f, P.ink, Paint.Align.CENTER); textMid(String.valueOf(Math.round(v * 100)), cx, cy);
+        font(mono, 20 * s, P.dim, Paint.Align.CENTER); c.drawText(label, cx, cy + r + 30 * s, p);
+    }
+
+    /** Rotating wireframe globe with glowing data arcs, gauges and a stats panel. */
+    private void hud() {
+        float T = tt();
+        List<Sim.Candle> cs = sim.candles();
+        double last = cs.get(cs.size() - 1).c, ch = last / cs.get(0).o - 1;
+        float x = W * 0.07f;
+        String title = (!cfg.company.isEmpty() ? cfg.company : !cfg.name.isEmpty() ? cfg.name : "ALGO ALI").toUpperCase() + " // QUANT";
+        font(disp, 46 * s, P.ink, Paint.Align.LEFT); c.drawText(title, x, fy(0.33f), p);
+        font(mono, 24 * s, P.dim, Paint.Align.LEFT); c.drawText(cfg.displaySymbol() + "  ·  " + mk.id.toUpperCase() + "  ·  LIVE SIM", x, fy(0.33f) + 40 * s, p);
+        float gcx = W / 2f, gcy = fy(0.52f), R = W * 0.3f, rot = T / 5200f, tilt = 0.42f;
+        float cosT = (float) Math.cos(tilt), sinT = (float) Math.sin(tilt);
+        stroke(Palette.alpha(P.hl, 0.38f), 1.6f * s);
+        for (int k = -5; k <= 5; k++) {
+            double lat = k * Math.PI / 12; path.reset();
+            for (int j = 0; j <= 48; j++) { float[] q = proj(lat, j / 48.0 * Math.PI * 2, rot, cosT, sinT, gcx, gcy, R); if (j == 0) path.moveTo(q[0], q[1]); else path.lineTo(q[0], q[1]); }
+            c.drawPath(path, p);
+        }
+        stroke(Palette.alpha(P.hl, 0.3f), 1.6f * s);
+        for (int k = 0; k < 12; k++) {
+            double lon = k * Math.PI / 6; path.reset();
+            for (int j = 0; j <= 36; j++) { float[] q = proj(-Math.PI / 2 + j / 36.0 * Math.PI, lon, rot, cosT, sinT, gcx, gcy, R); if (j == 0) path.moveTo(q[0], q[1]); else path.lineTo(q[0], q[1]); }
+            c.drawPath(path, p);
+        }
+        for (int a = 0; a < 8; a++) {
+            Random r3 = new Random(cfg.seed + a * 71L);
+            double lat0 = (r3.nextDouble() - 0.5) * 2.4, lon0 = r3.nextDouble() * 6.28, lat1 = (r3.nextDouble() - 0.5) * 2.4, lon1 = lon0 + 1 + r3.nextDouble() * 2;
+            path.reset();
+            for (int j = 0; j <= 30; j++) {
+                double f = j / 30.0; float lift = 1 + (float) Math.sin(f * Math.PI) * 0.35f;
+                float[] q = proj(lat0 + (lat1 - lat0) * f, lon0 + (lon1 - lon0) * f, rot, cosT, sinT, gcx, gcy, R);
+                float px = gcx + (q[0] - gcx) * lift, py = gcy + (q[1] - gcy) * lift;
+                if (j == 0) path.moveTo(px, py); else path.lineTo(px, py);
+            }
+            int col = a % 3 != 0 ? P.up : P.down;
+            stroke(Palette.alpha(col, 0.7f), 3 * s); glow(col, 12 * s); c.drawPath(path, p); p.clearShadowLayer();
+        }
+        font(disp, 96 * s, P.ink, Paint.Align.CENTER); c.drawText(mk.fmt(last), W / 2f, gcy + R + 120 * s, p);
+        font(mono, 28 * s, ch >= 0 ? P.up : P.down, Paint.Align.CENTER);
+        c.drawText((ch >= 0 ? "▲ " : "▼ ") + Market.pct(ch) + "  ·  SHARPE 2.41", W / 2f, gcy + R + 170 * s, p);
+        float gy = gcy + R + 290 * s, gr = 62 * s;
+        String[] labels = {"EXPO", "EDGE", "VOL"};
+        for (int i = 0; i < 3; i++) gauge(W * (0.2f + i * 0.3f), gy, gr, clamp(0.35f + 0.5f * (float) Math.abs(Math.sin(i * 2.3 + cfg.seed + T / 2600.0)), 0, 1), labels[i]);
+        float sy = gy + gr + 90 * s;
+        String[][] stats = {{"WIN RATE", "57.7%"}, {"PROFIT F.", "1.87"}, {"TRADES", String.valueOf(1240 + (int) (T / 1400))}, {"LATENCY", String.format(java.util.Locale.US, "%.1fms", 3 + Math.abs(Math.sin(T / 500.0)) * 4)}};
+        for (int i = 0; i < 4; i++) {
+            float cx = W * (i % 2 == 0 ? 0.07f : 0.53f), yy = sy + (i / 2) * 60 * s;
+            font(mono, 24 * s, P.dim, Paint.Align.LEFT); c.drawText(stats[i][0], cx, yy, p);
+            font(mono, 24 * s, P.ink, Paint.Align.RIGHT); c.drawText(stats[i][1], cx + W * 0.4f, yy, p);
+        }
+        brand(x, Math.min(H - 150 * s, sy + 130 * s));
+    }
+
+    private static float[] proj(double lat, double lon, float rot, float cosT, float sinT, float cx, float cy, float R) {
+        double x = Math.cos(lat) * Math.sin(lon + rot), y = Math.sin(lat), z = Math.cos(lat) * Math.cos(lon + rot);
+        double y2 = y * cosT - z * sinT;
+        return new float[]{(float) (cx + x * R), (float) (cy - y2 * R)};
+    }
+
+    private float[] vx, vf; private int[] varm; private boolean[] vbright; private long vSeed = Long.MIN_VALUE;
+
+    /** A slowly turning galaxy of particles with rotating rings. */
+    private void vortex() {
+        float T = tt();
+        if (vSeed != cfg.seed) {
+            Random r = new Random(cfg.seed ^ 0x2545f491L);
+            int n = 2600; vf = new float[n]; vx = new float[n]; varm = new int[n]; vbright = new boolean[n];
+            for (int i = 0; i < n; i++) { varm[i] = i % 4; vf[i] = (float) Math.pow(r.nextFloat(), 0.85); vx[i] = (r.nextFloat() - 0.5f) * (0.35f + vf[i] * 0.5f); vbright[i] = r.nextFloat() > 0.75f; }
+            vSeed = cfg.seed;
+        }
+        List<Sim.Candle> cs = sim.candles();
+        double last = cs.get(cs.size() - 1).c, ch = last / cs.get(0).o - 1;
+        float cx = W / 2f, cy = fy(0.6f), R = W * 0.4f, rot = T / 6000f;
+        fill(0); p.setShader(new RadialGradient(cx, cy, R * 0.34f, new int[]{Palette.alpha(P.ink, 0.6f), Palette.alpha(P.hl, 0.4f), 0}, new float[]{0, 0.25f, 1}, Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, R * 0.34f, p); p.setShader(null);
+        for (int i = 0; i < vf.length; i++) {
+            float f = vf[i], rr = R * (0.04f + f * 0.96f);
+            double a = varm[i] * Math.PI / 2 + f * 6.2 + vx[i] - rot * (1.6 - f);
+            float px = cx + (float) Math.cos(a) * rr, py = cy + (float) Math.sin(a) * rr;
+            fill(Palette.alpha(vbright[i] ? P.ink : varm[i] % 2 == 1 ? P.hl : P.up, (1 - f) * 0.6f + 0.25f));
+            float d = (1.6f + (1 - f) * 3) * s;
+            c.drawRect(px - d / 2, py - d / 2, px + d / 2, py + d / 2, p);
+        }
+        float[] ks = {1.12f, 1.22f};
+        for (int i = 0; i < 2; i++) {
+            c.save(); c.rotate((i == 0 ? 1 : -1) * T / (40f + i * 15f) * 0.36f, cx, cy);
+            stroke(Palette.alpha(P.hl, 0.35f - i * 0.1f), (i == 0 ? 3 : 1.5f) * s); dashed(i == 0 ? 40 * s : 4 * s, i == 0 ? 14 * s : 10 * s);
+            c.drawCircle(cx, cy, R * ks[i], p);
+            c.restore();
+        }
+        p.setPathEffect(null);
+        header(fy(0.375f) - (low ? 36 * s : 0), ch, "VORTEX · LIQUIDITY");
+        quoteFooter(fy(0.88f));
+    }
+
+    /** Glowing strands of light that follow the price, like order flow. */
+    private void flow() {
+        float T = tt();
+        List<Sim.Candle> cs = sim.candles();
+        int n = cs.size();
+        double lo = sim.lo, hi = sim.hi, last = cs.get(n - 1).c, ch = last / cs.get(0).c - 1;
+        float y0 = fy(0.47f), y1 = fy(0.72f);
+        float step = 10 * s;
+        int pts = (int) (W / step) + 3;
+        float[] mid = new float[pts];
+        for (int i = 0; i < pts; i++) {
+            float u = Math.min(1f, i * step / W) * (n - 1); int k = (int) u; float fr = u - k;
+            double v = cs.get(k).c + (cs.get(Math.min(n - 1, k + 1)).c - cs.get(k).c) * fr;
+            mid[i] = Y(v, lo, hi, y0, y1);
+        }
+        for (int k = 0; k < 34; k++) {
+            Random r2 = new Random(cfg.seed + k * 313L);
+            float ph = r2.nextFloat() * 6.28f, amp = (0.3f + r2.nextFloat()) * 60 * s, fq = 0.8f + r2.nextFloat() * 2.2f, off = k / 33f - 0.5f;
+            int col = k % 7 == 0 ? P.ink : k % 3 == 0 ? P.down : P.hl;
+            path.reset();
+            for (int i = 0; i < pts; i++) {
+                float x = i * step, u = x / W;
+                float spread = 0.25f + 0.75f * (float) Math.abs(Math.sin(u * Math.PI * 1.3 + T / 4000.0 + 0.6));
+                float y = mid[i] + off * 300 * s * spread + (float) Math.sin(u * fq * 6.28 + ph + T / (1100.0 + k * 13)) * amp * spread;
+                if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+            }
+            stroke(Palette.alpha(col, k % 7 == 0 ? 0.5f : 0.25f), (k % 7 == 0 ? 2.2f : 1.5f) * s); c.drawPath(path, p);
+        }
+        path.reset();
+        for (int i = 0; i < pts; i++) { if (i == 0) path.moveTo(0, mid[0]); else path.lineTo(i * step, mid[i]); }
+        stroke(Palette.alpha(P.ink, 0.85f), 3 * s); glow(P.hl, 22 * s); c.drawPath(path, p); p.clearShadowLayer();
+        font(disp, 76 * s, P.ink, Paint.Align.RIGHT); c.drawText(mk.fmt(last), W * 0.93f, fy(0.8f), p);
+        header(fy(0.375f) - (low ? 36 * s : 0), ch, "ORDER FLOW");
+        quoteFooter(fy(0.87f));
     }
 }
