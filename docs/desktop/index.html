@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Algo Ali: Trader Wallpapers</title>
+<meta name="description" content="Moving trading-chart wallpapers for Windows, Mac and Chrome: candles, order book, heatmap, Fibonacci. Download in 4K or set as a live wallpaper.">
+<link rel="icon" href="icons/icon-48.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<canvas id="wall" aria-label="Trading chart wallpaper"></canvas>
+
+<form id="search" class="search" hidden>
+  <input id="q" type="search" placeholder="Search the web" autocomplete="off" aria-label="Search the web">
+</form>
+
+<div id="clock" class="clock" hidden><b id="time">--:--</b><span id="date"></span></div>
+
+<button id="gear" class="gear" type="button" aria-label="Customize" title="Customize">
+  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.5 7.5 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.5 7.5 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.5 7.5 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.5 7.5 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
+</button>
+
+<aside id="panel" class="panel" hidden>
+  <header class="panel-head">
+    <div class="brand"><span class="tick" aria-hidden="true"><i class="d"></i><i class="u1"></i><i class="u2"></i></span><span>ALGO ALI <em>WALLS</em></span></div>
+    <button id="close" class="x" type="button" aria-label="Close">✕</button>
+  </header>
+
+  <section class="group">
+    <h3>Style</h3>
+    <div id="styles" class="styles"></div>
+  </section>
+
+  <section class="group">
+    <h3>Colors</h3>
+    <div id="swatches" class="swatches"></div>
+  </section>
+
+  <section class="group two">
+    <label>Market<select id="market"><option value="crypto">Crypto</option><option value="forex">Forex &amp; gold</option><option value="stocks">Stocks</option></select></label>
+    <label>Symbol<select id="symbol"></select></label>
+    <label>Own symbol<input id="customSymbol" type="text" maxlength="14" placeholder="e.g. XAU/USD"></label>
+    <label>Trend<select id="trend"><option value="bull">Bullish</option><option value="bear">Bearish</option><option value="range">Range</option></select></label>
+    <label>Movement<select id="speed"><option value="0">Still</option><option value="1">Slow</option><option value="2">Normal</option><option value="3">Fast</option></select></label>
+    <label>&nbsp;<button id="reseed" type="button" class="btn ghost">New chart</button></label>
+  </section>
+
+  <section class="group">
+    <h3>Quote</h3>
+    <select id="quoteIdx"></select>
+    <input id="customQuote" type="text" maxlength="80" placeholder="Or write your own quote">
+    <label class="check"><input id="showQuote" type="checkbox"> Show quote</label>
+  </section>
+
+  <section class="group">
+    <h3>Your branding</h3>
+    <input id="name" type="text" maxlength="28" placeholder="Name (e.g. Ali)">
+    <input id="company" type="text" maxlength="32" placeholder="Company or channel (e.g. Algo Ali)">
+    <div class="logo-row">
+      <div id="logoPrev" class="logo-prev">Logo</div>
+      <label class="btn ghost file">Upload logo<input id="logoFile" type="file" accept="image/*"></label>
+      <button id="logoRemove" type="button" class="btn ghost" hidden>Remove</button>
+    </div>
+  </section>
+
+  <section class="group" id="tabGroup">
+    <h3>This screen</h3>
+    <label class="check"><input id="showClock" type="checkbox"> Show clock</label>
+    <label class="check" id="searchRow" hidden><input id="showSearch" type="checkbox"> Show search box</label>
+  </section>
+
+  <section class="group">
+    <h3>Desktop wallpaper</h3>
+    <select id="res"></select>
+    <button id="download" type="button" class="btn">Download PNG</button>
+    <p class="hint">Windows: right-click the file, <b>Set as desktop background</b>. Mac: right-click, <b>Set Desktop Picture</b>.</p>
+  </section>
+
+  <section class="group">
+    <h3>Moving (live) wallpaper</h3>
+    <button id="copyLive" type="button" class="btn ghost">Copy live wallpaper link</button>
+    <p class="hint">Paste the link in <b>Lively Wallpaper</b> (Windows, free) or <b>Plash</b> (Mac, free) to get moving candles on your desktop.</p>
+    <p id="status" class="status" role="status"></p>
+  </section>
+
+  <p class="fine">Prices are generated for design only. They are not live market data.</p>
+</aside>
+
+<script src="walls.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

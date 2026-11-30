@@ -51,22 +51,28 @@ jobs:
           fi
           cp app/build/outputs/apk/github/release/app-github-release.apk AlgoAliWalls.apk
 
+      - name: Zip the Chrome extension (docs/desktop is also the GitHub Pages web studio)
+        run: |
+          (cd docs/desktop && zip -qr ../../AlgoAliWalls-chrome.zip . -x '*.DS_Store')
+          unzip -l AlgoAliWalls-chrome.zip | tail -1
+
       - uses: actions/upload-artifact@v4
         with:
           name: AlgoAliWalls
           path: |
             AlgoAliWalls.apk
             AlgoAliWalls-play*.aab
+            AlgoAliWalls-chrome.zip
           if-no-files-found: warn
 
       - name: Publish to the "latest" release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          FILES="AlgoAliWalls.apk"
+          FILES="AlgoAliWalls.apk AlgoAliWalls-chrome.zip"
           for f in AlgoAliWalls-play.aab AlgoAliWalls-play-unsigned.aab; do [ -f "$f" ] && FILES="$FILES $f"; done
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest $FILES \
             --title "Algo Ali Walls (build ${{ github.run_number }})" \
-            --notes "AlgoAliWalls.apk: test version for your phone (everything unlocked). AlgoAliWalls-play.aab: upload this to Google Play Console." \
+            --notes "AlgoAliWalls.apk: test version for your phone (everything unlocked). AlgoAliWalls-play.aab: upload this to Google Play Console. AlgoAliWalls-chrome.zip: the Chrome new-tab extension (upload to the Chrome Web Store, or unzip and Load unpacked)." \
             --latest
