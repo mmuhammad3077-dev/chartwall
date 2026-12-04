@@ -51,6 +51,8 @@ jobs:
             cp app/build/outputs/bundle/playRelease/app-play-release.aab AlgoAliWalls-play-unsigned.aab
           fi
           cp app/build/outputs/apk/github/release/app-github-release.apk AlgoAliWalls.apk
+          # The test app reads this to know a newer APK is out (in-app "Update karo" button).
+          echo '{"versionCode": ${{ github.run_number }}, "versionName": "1.1.${{ github.run_number }}-test"}' > version.json
 
       - name: Zip the Chrome extension (docs/desktop is also the GitHub Pages web studio)
         run: |
@@ -64,6 +66,7 @@ jobs:
             AlgoAliWalls.apk
             AlgoAliWalls-play*.aab
             AlgoAliWalls-chrome.zip
+            version.json
           if-no-files-found: warn
 
       - name: Publish to the "latest" release
@@ -71,7 +74,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          FILES="AlgoAliWalls.apk AlgoAliWalls-chrome.zip"
+          FILES="AlgoAliWalls.apk AlgoAliWalls-chrome.zip version.json"
           for f in AlgoAliWalls-play.aab AlgoAliWalls-play-unsigned.aab; do [ -f "$f" ] && FILES="$FILES $f"; done
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest $FILES \

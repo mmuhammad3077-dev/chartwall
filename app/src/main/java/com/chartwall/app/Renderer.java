@@ -10,6 +10,8 @@ import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
@@ -75,6 +77,8 @@ public final class Renderer {
             case "hud": hud(); break;
             case "vortex": vortex(); break;
             case "flow": flow(); break;
+            case "galaxy": galaxy(); break;
+            case "city": city(); break;
             default: candles();
         }
         if (!cfg.pro) watermark();
@@ -793,5 +797,358 @@ public final class Renderer {
         font(disp, 76 * s, P.ink, Paint.Align.RIGHT); c.drawText(mk.fmt(last), W * 0.93f, fy(0.8f), p);
         header(fy(0.375f) - (low ? 36 * s : 0), ch, "ORDER FLOW");
         quoteFooter(fy(0.87f));
+    }
+
+    /* ---------- space + retro city styles: Galaxy and Neon City ---------- */
+    /** Seeded hash in [0,1) for things that must stay put while the chart scrolls (windows, stars). Same as hash01 in walls.js. */
+    private static float hash01(int n) {
+        int x = (n ^ 0x27d4eb2d) * 0x165667b1; x ^= x >>> 15; x *= 0x85ebca6b; x ^= x >>> 13;
+        return (Integer.toUnsignedLong(x) % 100000) / 100000f;
+    }
+
+    private Bitmap neb;
+    private String nebKey = "";
+
+    /** Deep-space backdrop: coloured nebula clouds along a diagonal band, dust lanes and a still star field (cached). */
+    private Bitmap nebula() {
+        String key = W + "|" + H + "|" + P.bg + "|" + P.hl + "|" + P.up + "|" + P.down + "|" + cfg.seed;
+        if (neb != null && key.equals(nebKey)) return neb;
+        if (neb != null) neb.recycle();
+        neb = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+        Canvas g = new Canvas(neb);
+        Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Random r = new Random(cfg.seed ^ 0x6a09e667L);
+        float M = Math.max(W, H);
+        g.drawColor(Palette.mix(P.bg, 0xFF000000, 0.35f));
+        int[] cols = {P.hl, P.down, P.up, 0xFF5B3CFF, P.hl, 0xFFFF7AD9};
+        q.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.ADD));
+        for (int i = 0; i < 26; i++) {
+            float f = r.nextFloat(), bx = W * (0.95f - f * 0.9f), by = H * (0.1f + f * 0.85f), rad = M * (0.08f + r.nextFloat() * 0.22f);
+            float x = bx + (r.nextFloat() - 0.5f) * M * 0.22f, y = by + (r.nextFloat() - 0.5f) * M * 0.16f;
+            int col = cols[i % cols.length];
+            q.setShader(new RadialGradient(x, y, rad, new int[]{Palette.alpha(col, 0.16f + r.nextFloat() * 0.12f), Palette.alpha(col, 0.06f), Palette.alpha(col, 0)},
+                    new float[]{0, 0.45f, 1}, Shader.TileMode.CLAMP));
+            g.drawRect(x - rad, y - rad, x + rad, y + rad, q);
+        }
+        q.setXfermode(null);
+        for (int i = 0; i < 14; i++) { // dark dust lanes
+            float f = r.nextFloat(), bx = W * (0.95f - f * 0.9f), by = H * (0.1f + f * 0.85f), rad = M * (0.04f + r.nextFloat() * 0.1f);
+            q.setShader(new RadialGradient(bx, by, rad, 0x73000000, 0x00000000, Shader.TileMode.CLAMP));
+            g.drawRect(bx - rad, by - rad, bx + rad, by + rad, q);
+        }
+        q.setShader(null);
+        int n = Math.round(W * (float) H / 700f);
+        for (int i = 0; i < n; i++) {
+            float x, y;
+            if (r.nextFloat() < 0.55f) {
+                float f = r.nextFloat();
+                x = W * (0.95f - f * 0.9f) + (r.nextFloat() - 0.5f) * M * 0.3f; y = H * (0.1f + f * 0.85f) + (r.nextFloat() - 0.5f) * M * 0.2f;
+            } else { x = r.nextFloat() * W; y = r.nextFloat() * H; }
+            float b = (float) Math.pow(r.nextFloat(), 3);
+            q.setColor(Palette.alpha(r.nextFloat() < 0.2f ? P.hl : 0xFFFFFFFF, 0.15f + b * 0.75f));
+            float d = (0.8f + b * 2.2f) * Math.max(s, 0.6f);
+            g.drawRect(x, y, x + d, y + d, q);
+        }
+        q.setShader(new RadialGradient(W / 2f, H / 2f, M * 0.75f, new int[]{0, 0, 0x99000000}, new float[]{0, 0.33f, 1}, Shader.TileMode.CLAMP));
+        g.drawRect(0, 0, W, H, q);
+        nebKey = key;
+        return neb;
+    }
+
+    private void starFlare(float x, float y, float r, int col, float a) {
+        fill(Palette.alpha(col, a));
+        c.drawRect(x - r * 3, y - r * 0.12f, x + r * 3, y + r * 0.12f, p);
+        c.drawRect(x - r * 0.12f, y - r * 3, x + r * 0.12f, y + r * 3, p);
+        fill(0xFFFFFFFF);
+        p.setShader(new RadialGradient(x, y, r, new int[]{Palette.alpha(0xFFFFFFFF, a), Palette.alpha(col, a * 0.6f), Palette.alpha(col, 0)}, new float[]{0, 0.3f, 1}, Shader.TileMode.CLAMP));
+        c.drawCircle(x, y, r, p);
+        p.setShader(null);
+    }
+
+    private void twinkles(float T, int count, float top, float bottom) {
+        int sd = (int) cfg.seed;
+        for (int i = 0; i < count; i++) {
+            float x = hash01(sd + i * 7) * W, y = top + hash01(sd + i * 13 + 1) * (bottom - top);
+            float a = 0.25f + 0.75f * (float) Math.pow(Math.abs(Math.sin(T / (700 + hash01(i) * 1600) + i)), 3);
+            float d = (1.2f + hash01(i * 3) * 1.8f) * s;
+            fill(Palette.alpha(i % 5 != 0 ? 0xFFFFFFFF : P.hl, a));
+            c.drawRect(x - d / 2, y - d / 2, x + d / 2, y + d / 2, p);
+        }
+    }
+
+    /** One half of a planet's ring; the back half is drawn before the planet, the front half after. */
+    private void ring(float cx, float cy, float R, boolean front) {
+        c.save(); c.translate(cx, cy); c.rotate(-18.3f); c.scale(1, 0.3f);
+        if (front) c.clipRect(-R * 3, 0, R * 3, R * 3); else c.clipRect(-R * 3, -R * 3, R * 3, 0);
+        float[][] bands = {{1.35f, 0.1f, 0.5f}, {1.55f, 0.05f, 0.28f}, {1.72f, 0.07f, 0.45f}, {1.95f, 0.025f, 0.2f}};
+        int light = Palette.mix(P.hl, 0xFFFFFFFF, 0.45f);
+        for (float[] b : bands) {
+            stroke(b[0] > 1.6f ? Palette.alpha(P.ink, b[2]) : Palette.alpha(light, b[2] + 0.2f), R * b[1]);
+            c.drawCircle(0, 0, R * b[0], p);
+        }
+        c.restore();
+    }
+
+    private void planet(float cx, float cy, float R, float T) {
+        ring(cx, cy, R, false);
+        fill(0xFFFFFFFF);
+        p.setShader(new RadialGradient(cx, cy, R * 1.35f, new int[]{Palette.alpha(P.hl, 0.35f), Palette.alpha(P.hl, 0.35f), Palette.alpha(P.hl, 0)},
+                new float[]{0, 0.66f, 1}, Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, R * 1.35f, p);
+        p.setShader(new RadialGradient(cx - R * 0.4f, cy - R * 0.45f, R * 1.55f,
+                new int[]{Palette.mix(P.hl, 0xFFFFFFFF, 0.35f), Palette.mix(P.hl, P.bg, 0.45f), Palette.mix(P.bg, 0xFF000000, 0.4f)},
+                new float[]{0, 0.3f, 0.85f}, Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, R, p);
+        p.setShader(null);
+        c.save();
+        path.reset(); path.addCircle(cx, cy, R, Path.Direction.CW); c.clipPath(path);
+        for (int i = 0; i < 7; i++) { // drifting cloud bands
+            float y = cy - R + (i + 0.5f) * R * 2 / 7 + (float) Math.sin(T / 3000.0 + i) * R * 0.02f;
+            fill(Palette.alpha(i % 2 == 1 ? P.down : P.ink, 0.05f));
+            c.drawRect(cx - R, y, cx + R, y + R * (0.06f + hash01(i + (int) cfg.seed) * 0.12f), p);
+        }
+        fill(0xFFFFFFFF);
+        p.setShader(new LinearGradient(cx - R, cy - R, cx + R * 0.7f, cy + R * 0.9f, new int[]{0, 0x40000000, 0xD9000000}, new float[]{0, 0.55f, 1}, Shader.TileMode.CLAMP));
+        c.drawRect(cx - R, cy - R, cx + R, cy + R, p);
+        p.setShader(null);
+        c.restore();
+        ring(cx, cy, R, true);
+    }
+
+    private void shootingStar(float T) {
+        int k = (int) (T / 7000); float ph = (T % 7000) / 900f;
+        if (ph > 1) return;
+        int sd = (int) cfg.seed;
+        float x0 = W * (0.35f + hash01(k + sd) * 0.6f), y0 = H * hash01(k * 3 + 5) * 0.35f, len = Math.max(W, H) * 0.35f;
+        float x = x0 - ph * len, y = y0 + ph * len * 0.45f, a = (float) Math.sin(ph * Math.PI);
+        stroke(0xFFFFFFFF, 2.5f * s); p.setStrokeCap(Paint.Cap.ROUND);
+        p.setShader(new LinearGradient(x, y, x + 160 * s, y - 72 * s, Palette.alpha(0xFFFFFFFF, a), Palette.alpha(P.hl, 0), Shader.TileMode.CLAMP));
+        line(x, y, x + 160 * s, y - 72 * s);
+        p.setShader(null);
+    }
+
+    private static List<Sim.Candle> lastN(List<Sim.Candle> all, int n) { return all.subList(Math.max(0, all.size() - n - 1), all.size()); }
+
+    /** Space: a nebula, twinkling stars, a ringed planet and glowing candles with a constellation through the closes. */
+    private void galaxy() {
+        float T = tt();
+        boolean photo = cfg.photo != null && cfg.usePhoto;
+        Bitmap nb = nebula();
+        c.save();
+        float z = 1.04f + (float) Math.sin(T / 9000.0) * 0.03f; // the nebula slowly breathes
+        c.translate(W / 2f, H / 2f); c.scale(z, z); c.rotate((float) Math.toDegrees(Math.sin(T / 15000.0) * 0.02));
+        p.reset(); p.setFilterBitmap(true); p.setAlpha(photo ? 140 : 255);
+        c.drawBitmap(nb, -W / 2f, -H / 2f, p);
+        c.restore();
+        twinkles(T, 140, 0, H);
+        if (sim.moving()) shootingStar(T);
+        planet(W * 0.78f, fy(0.985f), W * 0.24f, T);
+
+        int n = 34;
+        List<Sim.Candle> data = lastN(sim.candles(), n);
+        double lo = sim.lo, hi = sim.hi;
+        float x0 = W * 0.07f, x1 = W * 0.79f, y0 = fy(0.44f), y1 = fy(0.73f);
+        float step = (x1 - x0) / n, bw = step * 0.42f, shift = sim.moving() ? (float) sim.f * step : step;
+        c.save(); c.clipRect(x0 - step, 0, x1 + step * 0.5f, H);
+        for (int i = 0; i < data.size(); i++) {
+            Sim.Candle d = data.get(i);
+            float x = x0 + step * (i + 0.5f) - shift;
+            int col = d.c >= d.o ? P.up : P.down;
+            float fade = clamp((x - x0 + bw) / (step * 3), 0, 1) * clamp((x1 + step - x) / (step * 2), 0.6f, 1);
+            stroke(Palette.alpha(col, 0.7f * fade), Math.max(1, 1.6f * s));
+            line(x, Y(d.h, lo, hi, y0, y1), x, Y(d.l, lo, hi, y0, y1));
+            float top = Y(Math.max(d.o, d.c), lo, hi, y0, y1);
+            float bh = Math.max(2 * s, Math.abs(Y(d.o, lo, hi, y0, y1) - Y(d.c, lo, hi, y0, y1)));
+            fill(Palette.alpha(col, 0.85f * fade)); glow(col, (i == data.size() - 1 ? 34 : 14) * s);
+            c.drawRect(x - bw / 2, top, x + bw / 2, top + bh, p);
+        }
+        // constellation: a star on every 4th close (the same candles while the chart scrolls), joined by a thin line
+        stroke(Palette.alpha(P.ink, 0.35f), 1.2f * s); dashed(2 * s, 6 * s);
+        path.reset();
+        ArrayList<float[]> pts = new ArrayList<>();
+        for (int i = 0; i < data.size(); i++) {
+            if ((i + sim.index()) % 4 != 0) continue;
+            float x = x0 + step * (i + 0.5f) - shift, y = Y(data.get(i).c, lo, hi, y0, y1) - 46 * s;
+            if (pts.isEmpty()) path.moveTo(x, y); else path.lineTo(x, y);
+            pts.add(new float[]{x, y});
+        }
+        c.drawPath(path, p); p.setPathEffect(null);
+        for (int i = 0; i < pts.size(); i++) starFlare(pts.get(i)[0], pts.get(i)[1], (i % 3 != 0 ? 7 : 11) * s, P.hl, 0.9f);
+        c.restore();
+
+        Sim.Candle last = data.get(data.size() - 1);
+        float ly = Y(last.c, lo, hi, y0, y1);
+        int lc = last.c >= last.o ? P.up : P.down;
+        font(mono, 26 * s, P.ink, Paint.Align.LEFT);
+        String lt = mk.fmt(last.c);
+        float lw = p.measureText(lt), bx = Math.min(W * 0.805f, W - lw - 40 * s);
+        rect.set(bx, ly - 24 * s, bx + lw + 24 * s, ly + 24 * s);
+        fill(Palette.alpha(lc, 0.2f)); c.drawRoundRect(rect, 24 * s, 24 * s, p);
+        stroke(lc, 2 * s); c.drawRoundRect(rect, 24 * s, 24 * s, p);
+        font(mono, 26 * s, P.ink, Paint.Align.LEFT); textMid(lt, bx + 12 * s, ly);
+        header(fy(0.375f) - (low ? 36 * s : 0), last.c / data.get(0).o - 1, "GALAXY · 1H");
+        quoteFooter(fy(0.835f));
+    }
+
+    private static final int[] SKY = {0xFF05010F, 0xFF1C0738, 0xFF4A0F55, 0xFFA3245F, 0xFFFF6A4D};
+    private static final float[] SKY_POS = {0, 0.4f, 0.72f, 0.9f, 1};
+
+    /** Retro sun cut by stripes that get thicker towards the horizon and slowly slide down. */
+    private void retroSun(float cx, float hz, float R, float T) {
+        fill(0xFFFFFFFF);
+        p.setShader(new RadialGradient(cx, hz - R * 0.4f, R * 2, new int[]{0x59FF508C, 0x59FF508C, 0x00FF508C}, new float[]{0, 0.25f, 1}, Shader.TileMode.CLAMP));
+        c.drawRect(cx - R * 2, hz - R * 2.4f, cx + R * 2, hz, p);
+        p.setShader(null);
+        float top = hz - R, split = hz - R * 0.55f, off = (T / 2500f) % 1;
+        path.reset();
+        path.addRect(cx - R, top, cx + R, split, Path.Direction.CW);
+        for (int k = 0; k < 9; k++) {
+            float f = (k + off) / 9f, y = split + f * (hz - split), gap = (1 + f * 9) * R * 0.012f, band = (hz - split) / 9f - gap;
+            if (band > 0) path.addRect(cx - R, y, cx + R, y + band, Path.Direction.CW);
+        }
+        c.save(); c.clipPath(path);
+        fill(0xFFFFFFFF);
+        p.setShader(new LinearGradient(0, top, 0, hz, new int[]{0xFFFFE66D, 0xFFFF9B4A, 0xFFFF2E88}, new float[]{0, 0.5f, 1}, Shader.TileMode.CLAMP));
+        rect.set(cx - R, hz - R, cx + R, hz + R);
+        c.drawArc(rect, 180, 180, true, p);
+        p.setShader(null);
+        c.restore();
+    }
+
+    private void neonGrid(float hz, float T) {
+        fill(0xFFFFFFFF);
+        p.setShader(new LinearGradient(0, hz, 0, H, 0xFF1A0530, 0xFF040009, Shader.TileMode.CLAMP));
+        c.drawRect(0, hz, W, H, p);
+        p.setShader(null);
+        c.save(); c.clipRect(0, hz, W, H);
+        stroke(Palette.alpha(P.hl, 0.55f), 1.6f * s); glow(P.hl, 10 * s);
+        path.reset();
+        float vx = W / 2f, depth = H - hz, off = (T / 700f) % 1;
+        for (int i = -24; i <= 24; i++) { path.moveTo(vx + i * W * 0.012f, hz); path.lineTo(vx + i * W * 0.16f, H + depth); }
+        for (int k = 0; k < 18; k++) {
+            float zz = k + 1 - off; if (zz <= 0) continue;
+            float y = hz + depth * 0.9f / zz; path.moveTo(0, y); path.lineTo(W, y);
+        }
+        c.drawPath(path, p); p.clearShadowLayer();
+        c.restore();
+        fill(0xFFFFFFFF);
+        p.setShader(new LinearGradient(0, hz - 3 * s, 0, hz + 18 * s, new int[]{Palette.alpha(P.hl, 0), 0xE6FFFFFF, Palette.alpha(P.hl, 0)}, new float[]{0, 0.2f, 1}, Shader.TileMode.CLAMP));
+        c.drawRect(0, hz - 3 * s, W, hz + 18 * s, p);
+        p.setShader(null);
+    }
+
+    private void backSkyline(float hz, float hMax) {
+        fill(0xFF2B0B45);
+        int sd = (int) cfg.seed; float x = -10;
+        for (int i = 0; x < W; i++) {
+            float w = (30 + hash01(sd + i * 5) * 60) * s, h = hMax * (0.25f + hash01(i * 11 + 3) * 0.75f);
+            c.drawRect(x, hz - h, x + w - 4 * s, hz, p);
+            x += w;
+        }
+    }
+
+    /** Buildings whose height is the candle and whose neon rooftop is its colour. Returns the rooftop centre points (x, y of the close). */
+    private float[] skyline(List<Sim.Candle> data, int n, float x0, float x1, float hz, float hMin, float hMax, float T) {
+        double lo = sim.lo, hi = sim.hi;
+        float step = (x1 - x0) / n, shift = sim.moving() ? (float) sim.f * step : step;
+        float[] tops = new float[data.size() * 2];
+        for (int i = 0; i < data.size(); i++) {
+            Sim.Candle d = data.get(i);
+            float x = x0 + step * i - shift;
+            float h = hMin + (float) ((Math.max(d.o, d.c) - lo) / (hi - lo)) * (hMax - hMin);
+            float hh = hMin + (float) ((d.h - lo) / (hi - lo)) * (hMax - hMin);
+            int id = (int) (long) Math.floor(d.o * 1e4);
+            float w = step * (0.55f + hash01(id) * 0.3f);
+            int col = d.c >= d.o ? P.up : P.down;
+            fill(0xFF0B0216); c.drawRect(x, hz - h, x + w, hz, p);
+            // windows: a few lit ones, steady per building; now and then one flickers
+            int cols = Math.max(1, (int) (w / (9 * s))), rows = (int) (h / (14 * s));
+            for (int r = 1; r < rows; r++) for (int cc = 0; cc < cols; cc++) {
+                float hs = hash01(id + r * 31 + cc * 7);
+                if (hs > 0.28f) continue;
+                if (hs < 0.02f && Math.sin(T / 300.0 + id) <= 0) continue;
+                fill(hs < 0.1f ? 0xB378F0FF : 0xA6FFCE78);
+                float wx = x + 3 * s + cc * 9 * s, wy = hz - h + r * 14 * s;
+                c.drawRect(wx, wy, wx + 4 * s, wy + 6 * s, p);
+            }
+            fill(col); glow(col, 14 * s);
+            c.drawRect(x, hz - h - 3 * s, x + w, hz - h, p);
+            c.drawRect(x + w / 2 - 0.8f * s, hz - hh, x + w / 2 + 0.8f * s, hz - h, p);
+            p.clearShadowLayer();
+            tops[i * 2] = x + w / 2;
+            tops[i * 2 + 1] = hz - (hMin + (float) ((d.c - lo) / (hi - lo)) * (hMax - hMin));
+        }
+        return tops;
+    }
+
+    private void palm(float x, float y, float h, float lean, float T, int side) {
+        float tx = x + lean * h, ty = y - h;
+        stroke(0xFF030008, h * 0.04f); p.setStrokeCap(Paint.Cap.ROUND);
+        path.reset(); path.moveTo(x, y); path.quadTo(x + lean * h * 0.15f, y - h * 0.6f, tx, ty);
+        c.drawPath(path, p);
+        fill(0xFF030008);
+        float sway = (float) Math.sin(T / 1500.0 + side) * 0.05f;
+        for (int k = 0; k < 9; k++) {
+            double a = -Math.PI / 2 + (k - 4) * 0.42 + sway + (k % 2) * 0.1;
+            float L = h * (0.42f + (k % 3) * 0.06f), ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+            float ex = tx + ca * L, ey = ty + sa * L * 0.6f + L * 0.35f * Math.abs(ca);
+            float mx = tx + ca * L * 0.5f, my = ty + sa * L * 0.5f - L * 0.12f;
+            float nx = -sa * h * 0.035f, ny = ca * h * 0.035f;
+            path.reset(); path.moveTo(tx, ty); path.quadTo(mx + nx, my + ny, ex, ey); path.quadTo(mx - nx, my - ny, tx, ty);
+            c.drawPath(path, p);
+        }
+        c.drawCircle(tx, ty, h * 0.03f, p);
+    }
+
+    private void billboard(float x, float y, double last, double change) {
+        int col = change >= 0 ? P.up : P.down;
+        String t1 = cfg.displaySymbol(), t2 = mk.fmt(last) + (change >= 0 ? " ▲" : " ▼");
+        font(disp, 30 * s, P.ink, Paint.Align.LEFT); float w1 = p.measureText(t1);
+        font(mono, 26 * s, col, Paint.Align.LEFT); float w2 = p.measureText(t2);
+        float w = Math.max(w1, w2) + 36 * s, h = 92 * s;
+        float bx = Math.max(10 * s, Math.min(x - w / 2, W - w - 10 * s)), by = y - h - 26 * s;
+        stroke(0xFF0B0216, 4 * s); line(x, y, x, by + h);
+        rect.set(bx, by, bx + w, by + h);
+        fill(0xD90A0216); c.drawRoundRect(rect, 8 * s, 8 * s, p);
+        stroke(P.hl, 2.5f * s); glow(P.hl, 18 * s); c.drawRoundRect(rect, 8 * s, 8 * s, p); p.clearShadowLayer();
+        font(disp, 30 * s, P.ink, Paint.Align.LEFT); c.drawText(t1, bx + 18 * s, by + 38 * s, p);
+        font(mono, 26 * s, col, Paint.Align.LEFT); c.drawText(t2, bx + 18 * s, by + 74 * s, p);
+    }
+
+    /** Synthwave night: gradient sky, striped sun, a skyline whose rooftops are the price, palms and a moving neon grid. */
+    private void city() {
+        float T = tt();
+        boolean photo = cfg.photo != null && cfg.usePhoto;
+        float hz = fy(0.75f);
+        int[] sky = SKY.clone();
+        if (photo) for (int k = 0; k < sky.length; k++) sky[k] = Palette.alpha(sky[k], 0.6f);
+        fill(0xFFFFFFFF);
+        p.setShader(new LinearGradient(0, 0, 0, hz, sky, SKY_POS, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, W, hz, p);
+        p.setShader(null);
+        twinkles(T, 90, 0, hz * 0.55f);
+        retroSun(W * 0.5f, hz, W * 0.36f, T);
+        backSkyline(hz, W * 0.24f);
+        int n = 22;
+        List<Sim.Candle> data = lastN(sim.candles(), n);
+        float[] tops = skyline(data, n, -W * 0.03f, W * 1.03f, hz, W * 0.05f, W * 0.28f, T);
+        // the price as a neon tube floating over the rooftops
+        stroke(Palette.alpha(0xFFFFFFFF, 0.85f), 2.6f * s); p.setStrokeJoin(Paint.Join.ROUND); glow(P.hl, 18 * s);
+        path.reset();
+        for (int i = 0; i < tops.length / 2; i++) { if (i == 0) path.moveTo(tops[0], tops[1] - 50 * s); else path.lineTo(tops[i * 2], tops[i * 2 + 1] - 50 * s); }
+        c.drawPath(path, p); p.clearShadowLayer();
+        neonGrid(hz, T);
+        int bi = 0;
+        for (int i = 1; i < tops.length / 2; i++) if (Math.abs(tops[i * 2] - W * 0.7f) < Math.abs(tops[bi * 2] - W * 0.7f)) bi = i;
+        double last = data.get(data.size() - 1).c, ch = last / data.get(0).o - 1;
+        billboard(tops[bi * 2], tops[bi * 2 + 1] - 56 * s, last, ch);
+        palm(0, H * 1.01f, H * 0.36f, 0.14f, T, 0);
+        palm(W, H * 1.01f, H * 0.3f, -0.16f, T, 2);
+        fill(0xFFFFFFFF);
+        p.setShader(new LinearGradient(0, hz + (H - hz) * 0.2f, 0, H, 0x00040009, 0xD9040009, Shader.TileMode.CLAMP));
+        c.drawRect(0, hz, W, H, p);
+        p.setShader(null);
+        header(fy(0.375f) - (low ? 36 * s : 0), ch, "NIGHT SESSION");
+        quoteFooter(fy(0.86f));
     }
 }

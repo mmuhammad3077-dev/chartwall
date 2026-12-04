@@ -58,6 +58,9 @@ public class MainActivity extends Activity {
     private EditText quoteEdit, symbolEdit;
     private final ArrayList<Runnable> refreshers = new ArrayList<>();
     private Store store;
+    private Updater updater;
+    private LinearLayout updateCard;
+    private TextView updateTitle;
     private Button proButton;
     private String proPrice;
 
@@ -84,11 +87,28 @@ public class MainActivity extends Activity {
             @Override public void onMessage(String msg) { Toast.makeText(MainActivity.this, msg, Toast.LENGTH_LONG).show(); }
         });
         store.start();
+        updater = new Updater(this, new Updater.Listener() {
+            @Override public void onUpdateAvailable(String label) {
+                if (updateCard == null) return;
+                updateTitle.setText(label);
+                updateCard.setVisibility(View.VISIBLE);
+            }
+            @Override public void onUpToDate() { Toast.makeText(MainActivity.this, "Aap ke paas latest version hai (" + Updater.currentVersion() + ").", Toast.LENGTH_LONG).show(); }
+            @Override public void onMessage(String msg) { Toast.makeText(MainActivity.this, msg, Toast.LENGTH_LONG).show(); }
+        });
+        updater.check(false);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (updater != null) updater.onResume();
     }
 
     @Override
     protected void onDestroy() {
         if (store != null) store.end();
+        if (updater != null) updater.end();
         super.onDestroy();
     }
 
@@ -130,6 +150,24 @@ public class MainActivity extends Activity {
             return insets;
         });
 
+        // Shown when a newer version exists: one tap downloads and installs it.
+        updateCard = new LinearLayout(this);
+        updateCard.setOrientation(LinearLayout.VERTICAL);
+        updateCard.setPadding(px(16), px(14), px(16), px(14));
+        updateCard.setBackground(rounded(PANEL, px(14), ACCENT));
+        updateTitle = text("Naya version", 17, INK, disp);
+        updateCard.addView(updateTitle);
+        TextView ud = text("Naye designs aur fixes. Update dabao, purani settings waisi hi rahengi.", 13, MUTE, null);
+        ud.setPadding(0, px(4), 0, px(10));
+        updateCard.addView(ud);
+        Button upBtn = button("Update karo", true);
+        upBtn.setOnClickListener(v -> updater.install());
+        updateCard.addView(upBtn, fullWidth(0));
+        updateCard.setVisibility(View.GONE);
+        LinearLayout.LayoutParams ulp = fullWidth(0);
+        ulp.bottomMargin = px(16);
+        root.addView(updateCard, ulp);
+
         if (!cfg.pro && Store.billingEnabled()) {
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
@@ -137,7 +175,7 @@ public class MainActivity extends Activity {
             card.setBackground(rounded(PANEL, px(14), ACCENT));
             TextView ct = text("Algo Ali Pro", 17, INK, disp);
             card.addView(ct);
-            TextView cd = text("Sab 8 styles, 11 colors aur apne colors, apni photo ke upar chart, apna logo aur company name, aur watermark nahi. Ek dafa ki payment.", 13, MUTE, null);
+            TextView cd = text("Sab 13 styles (Galaxy aur Neon City bhi), 13 colors aur apne colors, apni photo ke upar chart, apna logo aur company name, aur watermark nahi. Ek dafa ki payment.", 13, MUTE, null);
             cd.setPadding(0, px(4), 0, px(10));
             card.addView(cd);
             proButton = button(proPrice != null ? "Unlock Pro · " + proPrice : "Unlock Pro", true);
@@ -413,6 +451,14 @@ public class MainActivity extends Activity {
         Button still = button("Save still image to gallery", false);
         still.setOnClickListener(v -> saveStill());
         root.addView(still, fullWidth(0));
+
+        section(root, "App update");
+        Button chk = button("Check for update", false);
+        chk.setOnClickListener(v -> updater.check(true));
+        root.addView(chk, fullWidth(0));
+        TextView ver = text("Version " + Updater.currentVersion(), 12, MUTE, mono);
+        ver.setPadding(0, px(8), 0, 0);
+        root.addView(ver);
 
         TextView how = text("Set as live wallpaper dabao, phir Home screen ya Home and lock screen choose karo. "
                 + "Settings yahan badlo, wallpaper khud update ho jayega. Screen band ho to animation ruk jati hai, is liye battery kam lagti hai.", 13, MUTE, null);

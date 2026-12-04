@@ -46,6 +46,8 @@ public final class Palette {
             new Palette("sunset", "Sunset", "#0c0507", "#3a1410", "#ffb347", "#ff4f81", "#fff0e6", "#8f6a63", "#ff7a45"),
             new Palette("matrix", "Matrix", "#000400", "#012a06", "#3cff5a", "#c8ff3c", "#d8ffd8", "#3f7a45", "#3cff5a"),
             new Palette("rose", "Rose", "#0d070a", "#331522", "#ff9ec4", "#9e9bff", "#ffeef5", "#8a6777", "#ff9ec4"),
+            new Palette("cosmic", "Cosmic", "#05030f", "#1a0f3d", "#5cf2ff", "#ff5fd2", "#eef0ff", "#6f6a99", "#8f7bff"),
+            new Palette("miami", "Miami", "#0a0214", "#2a0a3f", "#2ef2ff", "#ff3d8b", "#fff0fb", "#9a6b9e", "#ff3fd2"),
             new Palette("paper", "Paper", "#f3f0e8", "#ffffff", "#0f9d6b", "#d6334c", "#16191d", "#7b7f84", "#0f9d6b"),
     };
 

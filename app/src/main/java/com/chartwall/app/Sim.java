@@ -71,6 +71,9 @@ public final class Sim {
 
     public boolean moving() { return speedMs > 0; }
 
+    /** How many candles have closed so far; lets decorations stay attached to the same candle while the chart scrolls. */
+    public long index() { return idx; }
+
     public void step(long tMs) {
         if (speedMs <= 0) {
             Candle c = cur;

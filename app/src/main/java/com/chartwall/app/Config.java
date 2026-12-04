@@ -13,8 +13,8 @@ public final class Config {
     public static final String LOGO_FILE = "logo.png";
     public static final String PHOTO_FILE = "photo.jpg";
 
-    public static final String[] STYLES = {"candles", "terminal", "depth", "heatmap", "fib", "quote", "line", "cards", "hud", "vortex", "flow"};
-    public static final String[] STYLE_NAMES = {"Candles", "Terminal", "Order book", "Heatmap", "Fibonacci", "Quote", "Big line", "Watchlist", "Quant HUD", "Vortex", "Light flow"};
+    public static final String[] STYLES = {"candles", "terminal", "depth", "heatmap", "fib", "quote", "line", "cards", "hud", "vortex", "flow", "galaxy", "city"};
+    public static final String[] STYLE_NAMES = {"Candles", "Terminal", "Order book", "Heatmap", "Fibonacci", "Quote", "Big line", "Watchlist", "Quant HUD", "Vortex", "Light flow", "Galaxy", "Neon City"};
     public static final String[] MARKETS = {"crypto", "forex", "stocks"};
     public static final String[] MARKET_NAMES = {"Crypto", "Forex", "Stocks"};
     public static final String[] TRENDS = {"bull", "range", "bear"};
