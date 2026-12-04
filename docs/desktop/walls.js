@@ -16,6 +16,8 @@ const PALETTES = {
   sunset: { name: "Sunset", bg: "#0c0507", bg2: "#3a1410", up: "#ffb347", down: "#ff4f81", ink: "#fff0e6", dim: "#8f6a63", hl: "#ff7a45" },
   matrix: { name: "Matrix", bg: "#000400", bg2: "#012a06", up: "#3cff5a", down: "#c8ff3c", ink: "#d8ffd8", dim: "#3f7a45", hl: "#3cff5a" },
   rose:   { name: "Rose",   bg: "#0d070a", bg2: "#331522", up: "#ff9ec4", down: "#9e9bff", ink: "#ffeef5", dim: "#8a6777", hl: "#ff9ec4" },
+  cosmic: { name: "Cosmic", bg: "#05030f", bg2: "#1a0f3d", up: "#5cf2ff", down: "#ff5fd2", ink: "#eef0ff", dim: "#6f6a99", hl: "#8f7bff" },
+  miami:  { name: "Miami",  bg: "#0a0214", bg2: "#2a0a3f", up: "#2ef2ff", down: "#ff3d8b", ink: "#fff0fb", dim: "#9a6b9e", hl: "#ff3fd2" },
   paper:  { name: "Paper",  bg: "#f3f0e8", bg2: "#ffffff", up: "#0f9d6b", down: "#d6334c", ink: "#16191d", dim: "#7b7f84", hl: "#0f9d6b" },
 };
 
@@ -52,6 +54,7 @@ const STYLES = [
   ["heatmap", "Heatmap"], ["fib", "Fibonacci"], ["quote", "Quote"],
   ["line", "Big line"], ["cards", "Watchlist"],
   ["hud", "Quant HUD"], ["vortex", "Vortex"], ["flow", "Light flow"],
+  ["galaxy", "Galaxy"], ["city", "Neon City"],
 ];
 const SPEED_MS = { 1: 2600, 2: 1400, 3: 700 };
 
@@ -731,7 +734,261 @@ function renderFlow(ctx, W, H, P, s, rng, info, sim, t) {
   drawQuoteLine(ctx, P, s, info, W * 0.08, H * 0.905, W * 0.5);
 }
 
-const RENDER = { candles: renderCandles, terminal: renderTerminal, depth: renderDepth, heatmap: renderHeatmap, fib: renderFib, quote: renderQuote, line: renderLine, cards: renderCards, hud: renderHud, vortex: renderVortex, flow: renderFlow };
+/* ---------- space + retro city styles: Galaxy and Neon City ---------- */
+// Seeded hash in [0,1) for things that must stay put while the chart scrolls (windows, stars).
+function hash01(n) { let x = Math.imul((n | 0) ^ 0x27d4eb2d, 0x165667b1); x ^= x >>> 15; x = Math.imul(x, 0x85ebca6b); x ^= x >>> 13; return ((x >>> 0) % 100000) / 100000; }
+
+// Deep-space backdrop: coloured nebula clouds along a diagonal band, dust lanes and a still star field.
+const nebulaCache = { key: "", canvas: null };
+function nebulaLayer(W, H, P, s, portrait) {
+  const key = [W, H, st.pal, st.cUp, st.cDown, st.cAcc, st.seed, portrait].join("|");
+  if (nebulaCache.key === key) return nebulaCache.canvas;
+  const c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d");
+  const r = mulberry32(st.seed ^ 0x6a09e667), M = Math.max(W, H);
+  g.fillStyle = mix(P.bg, "#000000", 0.35); g.fillRect(0, 0, W, H);
+  const cols = [P.hl, P.down, P.up, "#5b3cff", P.hl, "#ff7ad9"];
+  // the band runs from top-left to bottom-right on desktop, from top-right to bottom-left on a phone
+  const band = f => portrait ? [W * (0.95 - f * 0.9), H * (0.1 + f * 0.85)] : [W * (0.02 + f * 0.96), H * (0.15 + f * 0.7)];
+  g.globalCompositeOperation = "lighter";
+  for (let i = 0; i < 26; i++) {
+    const f = r(), [bx, by] = band(f), rad = M * (0.08 + r() * 0.22);
+    const x = bx + (r() - 0.5) * M * 0.22, y = by + (r() - 0.5) * M * 0.16;
+    const gr = g.createRadialGradient(x, y, 0, x, y, rad), col = cols[i % cols.length];
+    gr.addColorStop(0, rgba(col, 0.16 + r() * 0.12)); gr.addColorStop(0.45, rgba(col, 0.06)); gr.addColorStop(1, rgba(col, 0));
+    g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+  g.globalCompositeOperation = "source-over";
+  for (let i = 0; i < 14; i++) { // dark dust lanes
+    const [bx, by] = band(r()), rad = M * (0.04 + r() * 0.1);
+    const gr = g.createRadialGradient(bx, by, 0, bx, by, rad); gr.addColorStop(0, "rgba(0,0,0,0.45)"); gr.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = gr; g.fillRect(bx - rad, by - rad, rad * 2, rad * 2);
+  }
+  const n = Math.round(W * H / 700);
+  for (let i = 0; i < n; i++) {
+    const inBand = r() < 0.55; let x, y;
+    if (inBand) { const [bx, by] = band(r()); x = bx + (r() - 0.5) * M * 0.3; y = by + (r() - 0.5) * M * 0.2; } else { x = r() * W; y = r() * H; }
+    const b = Math.pow(r(), 3);
+    g.fillStyle = rgba(r() < 0.2 ? P.hl : "#ffffff", 0.15 + b * 0.75);
+    const d = (0.8 + b * 2.2) * Math.max(s, 0.6); g.fillRect(x, y, d, d);
+  }
+  const v = g.createRadialGradient(W / 2, H / 2, M * 0.25, W / 2, H / 2, M * 0.75);
+  v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,0.6)"); g.fillStyle = v; g.fillRect(0, 0, W, H);
+  nebulaCache.key = key; nebulaCache.canvas = c;
+  return c;
+}
+
+function starFlare(ctx, x, y, r, col, a) {
+  ctx.fillStyle = rgba(col, a); ctx.fillRect(x - r * 3, y - r * 0.12, r * 6, r * 0.24); ctx.fillRect(x - r * 0.12, y - r * 3, r * 0.24, r * 6);
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, rgba("#ffffff", a)); g.addColorStop(0.3, rgba(col, a * 0.6)); g.addColorStop(1, rgba(col, 0));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+}
+
+function twinkles(ctx, W, H, P, s, tt, count, top, bottom) {
+  for (let i = 0; i < count; i++) {
+    const x = hash01(st.seed + i * 7) * W, y = top + hash01(st.seed + i * 13 + 1) * (bottom - top);
+    const a = 0.25 + 0.75 * Math.pow(Math.abs(Math.sin(tt / (700 + hash01(i) * 1600) + i)), 3);
+    const d = (1.2 + hash01(i * 3) * 1.8) * s;
+    ctx.fillStyle = rgba(i % 5 ? "#ffffff" : P.hl, a); ctx.fillRect(x - d / 2, y - d / 2, d, d);
+  }
+}
+
+// A planet with an atmosphere and a ring; the back half of the ring goes behind the planet.
+function planet(ctx, P, s, cx, cy, R, tt) {
+  const ring = (front) => {
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(-0.32); ctx.scale(1, 0.3);
+    ctx.beginPath(); if (front) ctx.rect(-R * 3, 0, R * 6, R * 3); else ctx.rect(-R * 3, -R * 3, R * 6, R * 3); ctx.clip();
+    [[1.35, 0.1, 0.5], [1.55, 0.05, 0.28], [1.72, 0.07, 0.45], [1.95, 0.025, 0.2]].forEach(([k, w, a]) => {
+      ctx.strokeStyle = k > 1.6 ? rgba(P.ink, a) : rgba(mix(P.hl, "#ffffff", 0.45).replace(/rgb\((\d+),(\d+),(\d+)\)/, (m, r, g, b) => "#" + [r, g, b].map(v => (+v).toString(16).padStart(2, "0")).join("")), a + 0.2); ctx.lineWidth = R * w; ctx.beginPath(); ctx.arc(0, 0, R * k, 0, Math.PI * 2); ctx.stroke();
+    });
+    ctx.restore();
+  };
+  ring(false);
+  const glow = ctx.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * 1.35);
+  glow.addColorStop(0, rgba(P.hl, 0.35)); glow.addColorStop(1, rgba(P.hl, 0)); ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(cx, cy, R * 1.35, 0, Math.PI * 2); ctx.fill();
+  const body = ctx.createRadialGradient(cx - R * 0.45, cy - R * 0.5, R * 0.05, cx, cy, R);
+  body.addColorStop(0, mix(P.hl, "#ffffff", 0.35)); body.addColorStop(0.35, mix(P.hl, P.bg, 0.45)); body.addColorStop(1, mix(P.bg, "#000000", 0.4));
+  ctx.fillStyle = body; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
+  for (let i = 0; i < 7; i++) { // drifting cloud bands
+    const y = cy - R + (i + 0.5) * R * 2 / 7 + Math.sin(tt / 3000 + i) * R * 0.02;
+    ctx.fillStyle = rgba(i % 2 ? P.down : P.ink, 0.05); ctx.fillRect(cx - R, y, R * 2, R * (0.06 + hash01(i + st.seed) * 0.12));
+  }
+  const shade = ctx.createLinearGradient(cx - R, cy - R, cx + R * 0.7, cy + R * 0.9);
+  shade.addColorStop(0, "rgba(0,0,0,0)"); shade.addColorStop(0.55, "rgba(0,0,0,0.25)"); shade.addColorStop(1, "rgba(0,0,0,0.85)");
+  ctx.fillStyle = shade; ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+  ctx.restore();
+  ring(true);
+}
+
+function shootingStar(ctx, W, H, P, s, tt) {
+  const period = 7000, k = Math.floor(tt / period), ph = (tt % period) / 900;
+  if (ph > 1) return;
+  const x0 = W * (0.35 + hash01(k + st.seed) * 0.6), y0 = H * hash01(k * 3 + 5) * 0.35, len = Math.max(W, H) * 0.35;
+  const x = x0 - ph * len, y = y0 + ph * len * 0.45, a = Math.sin(ph * Math.PI);
+  const g = ctx.createLinearGradient(x, y, x + 160 * s, y - 72 * s); g.addColorStop(0, rgba("#ffffff", a)); g.addColorStop(1, rgba(P.hl, 0));
+  ctx.strokeStyle = g; ctx.lineWidth = 2.5 * s; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 160 * s, y - 72 * s); ctx.stroke(); ctx.lineCap = "butt";
+}
+
+// Glowing candles floating in space, with a constellation drawn through every few closes.
+function cosmicCandles(ctx, P, s, sim, x0, x1, y0, y1, n) {
+  const data = simCandles(sim), lo = sim.lo, hi = sim.hi, Y = p => y1 - (p - lo) / (hi - lo) * (y1 - y0);
+  const step = (x1 - x0) / n, bw = step * 0.42, shift = moving() ? sim.f * step : step;
+  ctx.save(); ctx.beginPath(); ctx.rect(x0 - step, 0, x1 - x0 + step * 1.5, 1e5); ctx.clip();
+  ctx.globalCompositeOperation = "lighter";
+  data.forEach((d, i) => {
+    const x = x0 + step * (i + 0.5) - shift, col = d.c >= d.o ? P.up : P.down;
+    const fade = clamp((x - x0 + bw) / (step * 3), 0, 1) * clamp((x1 + step - x) / (step * 2), 0.6, 1);
+    ctx.globalAlpha = fade;
+    ctx.strokeStyle = rgba(col, 0.7); ctx.lineWidth = Math.max(1, 1.6 * s);
+    ctx.beginPath(); ctx.moveTo(x, Y(d.h)); ctx.lineTo(x, Y(d.l)); ctx.stroke();
+    const top = Y(Math.max(d.o, d.c)), bh = Math.max(2 * s, Math.abs(Y(d.o) - Y(d.c)));
+    if (st.glow) { ctx.shadowColor = col; ctx.shadowBlur = (i === data.length - 1 ? 34 : 14) * s; }
+    ctx.fillStyle = rgba(col, 0.85); ctx.fillRect(x - bw / 2, top, bw, bh); ctx.shadowBlur = 0;
+  });
+  ctx.globalAlpha = 1;
+  // constellation: a star on every 4th close, joined by thin lines
+  const pts = [];
+  data.forEach((d, i) => { if ((i + Math.round(sim.idx || 0)) % 4 === 0) pts.push([x0 + step * (i + 0.5) - shift, Y(d.c) - 46 * s]); });
+  ctx.strokeStyle = rgba(P.ink, 0.35); ctx.lineWidth = 1.2 * s; ctx.setLineDash([2 * s, 6 * s]);
+  ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); ctx.setLineDash([]);
+  pts.forEach(([x, y], i) => starFlare(ctx, x, y, (i % 3 ? 7 : 11) * s, P.hl, 0.9));
+  ctx.restore();
+  return { last: data[data.length - 1], first: data[0], Y };
+}
+
+function renderGalaxy(ctx, W, H, P, s, rng, info, sim, t) {
+  const mv = moving(), tt = mv ? t : 0, photo = photoImg && st.usePhoto;
+  const neb = nebulaLayer(W, H, P, s, false);
+  ctx.save(); ctx.globalAlpha = photo ? 0.55 : 1;
+  const z = 1.04 + Math.sin(tt / 9000) * 0.03; // the nebula slowly breathes
+  ctx.translate(W / 2, H / 2); ctx.scale(z, z); ctx.rotate(Math.sin(tt / 15000) * 0.02); ctx.drawImage(neb, -W / 2, -H / 2); ctx.restore();
+  twinkles(ctx, W, H, P, s, tt, 160, 0, H);
+  if (mv) shootingStar(ctx, W, H, P, s, tt);
+  planet(ctx, P, s, W * 0.86, H * 0.8, H * 0.17, tt);
+  const r = cosmicCandles(ctx, P, s, sim, W * 0.08, W * 0.8, H * 0.34, H * 0.72, VISIBLE);
+  const ly = r.Y(r.last.c), lc = r.last.c >= r.last.o ? P.up : P.down;
+  ctx.font = font(600, 23 * s, F_MONO); const lt = fmt(r.last.c, st.market), lw = ctx.measureText(lt).width;
+  rr(ctx, W * 0.81, ly - 21 * s, lw + 24 * s, 42 * s, 21 * s); ctx.fillStyle = rgba(lc, 0.2); ctx.fill(); ctx.strokeStyle = lc; ctx.lineWidth = 2 * s; ctx.stroke();
+  ctx.fillStyle = P.ink; ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.fillText(lt, W * 0.81 + 12 * s, ly + 1);
+  drawHeader(ctx, P, s, info, W * 0.08, H * 0.2, r.last.c / r.first.o - 1, "GALAXY · 1H");
+  corners(ctx, W, H, P, s, info, true);
+}
+
+// Synthwave night: gradient sky, striped sun, a skyline whose rooftops are the price, palms and a moving neon grid.
+const SKY = ["#05010f", "#1c0738", "#4a0f55", "#a3245f", "#ff6a4d"];
+function citySky(ctx, W, hz, photo) {
+  const g = ctx.createLinearGradient(0, 0, 0, hz);
+  [0, 0.4, 0.72, 0.9, 1].forEach((k, i) => g.addColorStop(k, rgba(SKY[i], photo ? 0.6 : 1)));
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, hz);
+}
+function retroSun(ctx, s, cx, hz, R, tt) {
+  const glow = ctx.createRadialGradient(cx, hz - R * 0.4, R * 0.5, cx, hz - R * 0.4, R * 2);
+  glow.addColorStop(0, "rgba(255,80,140,0.35)"); glow.addColorStop(1, "rgba(255,80,140,0)"); ctx.fillStyle = glow; ctx.fillRect(cx - R * 2, hz - R * 2.4, R * 4, R * 2.4);
+  ctx.save(); ctx.beginPath();
+  const top = hz - R, split = hz - R * 0.55; ctx.rect(cx - R, top, R * 2, split - top);
+  // stripes get thicker towards the horizon and slowly slide down
+  const off = (tt / 2500) % 1;
+  for (let k = 0; k < 9; k++) {
+    const f = (k + off) / 9, y = split + f * (hz - split), gap = (1 + f * 9) * R * 0.012, band = (hz - split) / 9 - gap;
+    if (band > 0) ctx.rect(cx - R, y, R * 2, band);
+  }
+  ctx.clip();
+  const g = ctx.createLinearGradient(0, top, 0, hz); g.addColorStop(0, "#ffe66d"); g.addColorStop(0.5, "#ff9b4a"); g.addColorStop(1, "#ff2e88");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, hz, R, Math.PI, 0); ctx.fill();
+  ctx.restore();
+}
+function neonGrid(ctx, P, s, W, H, hz, tt) {
+  const g = ctx.createLinearGradient(0, hz, 0, H); g.addColorStop(0, "#1a0530"); g.addColorStop(1, "#040009");
+  ctx.fillStyle = g; ctx.fillRect(0, hz, W, H - hz);
+  ctx.save(); ctx.beginPath(); ctx.rect(0, hz, W, H - hz); ctx.clip();
+  ctx.strokeStyle = rgba(P.hl, 0.55); ctx.lineWidth = 1.6 * s; if (st.glow) { ctx.shadowColor = P.hl; ctx.shadowBlur = 10 * s; }
+  ctx.beginPath();
+  const vx = W / 2, depth = H - hz, off = (tt / 700) % 1;
+  for (let i = -24; i <= 24; i++) { ctx.moveTo(vx + i * W * 0.012, hz); ctx.lineTo(vx + i * W * 0.16, H + depth); }
+  for (let k = 0; k < 18; k++) { const z = k + 1 - off; if (z <= 0) continue; const y = hz + depth * 0.9 / z; ctx.moveTo(0, y); ctx.lineTo(W, y); }
+  ctx.stroke(); ctx.restore();
+  const hg = ctx.createLinearGradient(0, hz - 3 * s, 0, hz + 18 * s); hg.addColorStop(0, rgba(P.hl, 0)); hg.addColorStop(0.2, rgba("#ffffff", 0.9)); hg.addColorStop(1, rgba(P.hl, 0));
+  ctx.fillStyle = hg; ctx.fillRect(0, hz - 3 * s, W, 21 * s);
+}
+function backSkyline(ctx, W, hz, s, hMax) {
+  ctx.fillStyle = "#2b0b45"; let x = -10;
+  for (let i = 0; x < W; i++) { const w = (30 + hash01(st.seed + i * 5) * 60) * s, h = hMax * (0.25 + hash01(i * 11 + 3) * 0.75); ctx.fillRect(x, hz - h, w - 4 * s, h); x += w; }
+}
+function skyline(ctx, P, s, sim, x0, x1, hz, hMin, hMax, n, tt) {
+  const data = simCandles(sim), lo = sim.lo, hi = sim.hi, step = (x1 - x0) / n, shift = moving() ? sim.f * step : step;
+  const Hh = p => hMin + (p - lo) / (hi - lo) * (hMax - hMin);
+  const tops = [];
+  data.forEach((d, i) => {
+    const x = x0 + step * i - shift, h = Hh(Math.max(d.o, d.c)), id = Math.floor(d.o * 1e4), w = step * (0.55 + hash01(id) * 0.3);
+    const col = d.c >= d.o ? P.up : P.down;
+    ctx.fillStyle = "#0b0216"; ctx.fillRect(x, hz - h, w, h);
+    // windows: a few lit ones, steady per building; one in a while flickers
+    const cols = Math.max(1, Math.floor(w / (9 * s))), rows = Math.floor(h / (14 * s));
+    for (let r = 1; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const hsh = hash01(id + r * 31 + c * 7);
+      if (hsh > 0.28) continue;
+      const on = hsh < 0.02 ? Math.sin(tt / 300 + id) > 0 : true; if (!on) continue;
+      ctx.fillStyle = hsh < 0.1 ? "rgba(120,240,255,0.7)" : "rgba(255,206,120,0.65)";
+      ctx.fillRect(x + 3 * s + c * 9 * s, hz - h + r * 14 * s, 4 * s, 6 * s);
+    }
+    // neon rooftop in the candle's colour; a wick antenna up to the high
+    if (st.glow) { ctx.shadowColor = col; ctx.shadowBlur = 14 * s; }
+    ctx.fillStyle = col; ctx.fillRect(x, hz - h - 3 * s, w, 3 * s);
+    ctx.fillRect(x + w / 2 - 0.8 * s, hz - Hh(d.h), 1.6 * s, Hh(d.h) - h);
+    ctx.shadowBlur = 0;
+    tops.push([x + w / 2, hz - Hh(d.c), d]);
+  });
+  return tops;
+}
+function palm(ctx, s, x, y, h, lean, tt, side) {
+  ctx.fillStyle = "#030008"; ctx.strokeStyle = "#030008";
+  const tx = x + lean * h, ty = y - h;
+  ctx.lineWidth = h * 0.045; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + lean * h * 0.15, y - h * 0.6, tx, ty); ctx.stroke();
+  ctx.lineWidth = h * 0.03; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + lean * h * 0.15, y - h * 0.6, tx, ty); ctx.stroke();
+  const sway = Math.sin(tt / 1500 + side) * 0.05;
+  for (let k = 0; k < 9; k++) {
+    const a = -Math.PI / 2 + (k - 4) * 0.42 + sway + (k % 2) * 0.1, L = h * (0.42 + (k % 3) * 0.06);
+    const ex = tx + Math.cos(a) * L, ey = ty + Math.sin(a) * L * 0.6 + L * 0.35 * Math.abs(Math.cos(a));
+    const mx = tx + Math.cos(a) * L * 0.5, my = ty + Math.sin(a) * L * 0.5 - L * 0.12;
+    const nx = -Math.sin(a) * h * 0.035, ny = Math.cos(a) * h * 0.035;
+    ctx.beginPath(); ctx.moveTo(tx, ty); ctx.quadraticCurveTo(mx + nx, my + ny, ex, ey); ctx.quadraticCurveTo(mx - nx, my - ny, tx, ty); ctx.fill();
+  }
+  ctx.beginPath(); ctx.arc(tx, ty, h * 0.03, 0, Math.PI * 2); ctx.fill(); ctx.lineCap = "butt";
+}
+function billboard(ctx, P, s, x, y, info, last, change) {
+  const t1 = info.sym, t2 = fmt(last, st.market), col = change >= 0 ? P.up : P.down;
+  ctx.font = font(700, 30 * s, F_DISP); const w1 = ctx.measureText(t1).width; ctx.font = font(600, 26 * s, F_MONO); const w2 = ctx.measureText(t2 + " ▲").width;
+  const w = Math.max(w1, w2) + 36 * s, h = 92 * s, bx = Math.min(x - w / 2, ctx.canvas.width - w - 10 * s), by = y - h - 26 * s;
+  ctx.strokeStyle = "#0b0216"; ctx.lineWidth = 4 * s; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, by + h); ctx.stroke();
+  rr(ctx, bx, by, w, h, 8 * s); ctx.fillStyle = "rgba(10,2,22,0.85)"; ctx.fill();
+  if (st.glow) { ctx.shadowColor = P.hl; ctx.shadowBlur = 18 * s; } ctx.strokeStyle = P.hl; ctx.lineWidth = 2.5 * s; ctx.stroke(); ctx.shadowBlur = 0;
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  ctx.font = font(700, 30 * s, F_DISP); ctx.fillStyle = P.ink; ctx.fillText(t1, bx + 18 * s, by + 38 * s);
+  ctx.font = font(600, 26 * s, F_MONO); ctx.fillStyle = col; ctx.fillText(t2 + (change >= 0 ? " ▲" : " ▼"), bx + 18 * s, by + 74 * s);
+}
+function renderCity(ctx, W, H, P, s, rng, info, sim, t) {
+  const mv = moving(), tt = mv ? t : 0, photo = photoImg && st.usePhoto, hz = H * 0.66;
+  citySky(ctx, W, hz, photo);
+  twinkles(ctx, W, H, P, s, tt, 110, 0, hz * 0.6);
+  retroSun(ctx, s, W * 0.5, hz, H * 0.3, tt);
+  backSkyline(ctx, W, hz, s, H * 0.14);
+  const tops = skyline(ctx, P, s, sim, -W * 0.02, W * 1.02, hz, H * 0.03, H * 0.19, VISIBLE + 2, tt);
+  // price "tube" across the rooftops
+  ctx.save(); ctx.strokeStyle = rgba("#ffffff", 0.85); ctx.lineWidth = 2.2 * s; ctx.lineJoin = "round"; if (st.glow) { ctx.shadowColor = P.hl; ctx.shadowBlur = 18 * s; }
+  ctx.beginPath(); tops.forEach(([x, y], i) => i ? ctx.lineTo(x, y - 40 * s) : ctx.moveTo(x, y - 40 * s)); ctx.stroke(); ctx.restore();
+  neonGrid(ctx, P, s, W, H, hz, tt);
+  const bbX = W * 0.8, bb = tops.reduce((a, b) => Math.abs(b[0] - bbX) < Math.abs(a[0] - bbX) ? b : a), cs = simCandles(sim), last = cs[cs.length - 1].c, ch = last / cs[0].o - 1;
+  billboard(ctx, P, s, bb[0], bb[1] - 44 * s, info, last, ch);
+  palm(ctx, s, W * 0.04, H * 1.02, H * 0.56, 0.12, tt, 0);
+  palm(ctx, s, W * 0.1, H * 1.02, H * 0.42, -0.08, tt, 1);
+  palm(ctx, s, W * 0.975, H * 1.02, H * 0.5, -0.1, tt, 2);
+  const fade = ctx.createLinearGradient(0, H * 0.78, 0, H); fade.addColorStop(0, "rgba(4,0,9,0)"); fade.addColorStop(1, "rgba(4,0,9,0.8)"); ctx.fillStyle = fade; ctx.fillRect(0, H * 0.78, W, H * 0.22);
+  drawHeader(ctx, P, s, info, W * 0.08, H * 0.16, ch, "NIGHT SESSION · 1H");
+  corners(ctx, W, H, P, s, info, true);
+}
+
+const RENDER = { candles: renderCandles, terminal: renderTerminal, depth: renderDepth, heatmap: renderHeatmap, fib: renderFib, quote: renderQuote, line: renderLine, cards: renderCards, hud: renderHud, vortex: renderVortex, flow: renderFlow, galaxy: renderGalaxy, city: renderCity };
 
 function drawFrame(ctx, W, H, sim, t) {
   const P = palette(), s = Math.min(W / 1920, H / 1080);

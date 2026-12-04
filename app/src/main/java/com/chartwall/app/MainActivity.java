@@ -137,7 +137,7 @@ public class MainActivity extends Activity {
             card.setBackground(rounded(PANEL, px(14), ACCENT));
             TextView ct = text("Algo Ali Pro", 17, INK, disp);
             card.addView(ct);
-            TextView cd = text("Sab 8 styles, 11 colors aur apne colors, apni photo ke upar chart, apna logo aur company name, aur watermark nahi. Ek dafa ki payment.", 13, MUTE, null);
+            TextView cd = text("Sab 13 styles (Galaxy aur Neon City bhi), 13 colors aur apne colors, apni photo ke upar chart, apna logo aur company name, aur watermark nahi. Ek dafa ki payment.", 13, MUTE, null);
             cd.setPadding(0, px(4), 0, px(10));
             card.addView(cd);
             proButton = button(proPrice != null ? "Unlock Pro · " + proPrice : "Unlock Pro", true);
